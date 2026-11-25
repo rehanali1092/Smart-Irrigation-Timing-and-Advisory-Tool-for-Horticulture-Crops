@@ -41,9 +41,12 @@ async function request(path, { token, signal, body } = {}) {
   return response.json()
 }
 
+function BrandMark() {
+  return <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
+}
+
 function Brand() {
-  return <span className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-    Smart Irrigation Advisor</span>
+  return <span className="brand"><BrandMark />Smart Irrigation Advisor</span>
 }
 
 function Login({ onLogin, expired, passwordChanged }) {
@@ -74,12 +77,10 @@ function Login({ onLogin, expired, passwordChanged }) {
   }
   return <main className="login-layout">
     <aside className="login-side">
-      <Brand />
-      <div><p className="eyebrow">Citrus orchard management</p>
-        <h1>Irrigation guidance for your orchard.</h1>
-        <p>Review when to irrigate, how much water to apply, and how soil moisture is changing.</p>
+      <div><BrandMark />
+        <h1>Smart Irrigation Advisor</h1>
+        <p>Know when to water.</p>
       </div>
-      <p className="login-note">Prototype · Simulated data</p>
     </aside>
     <section className="login-form">
       <form onSubmit={submit}>
@@ -100,8 +101,11 @@ function Login({ onLogin, expired, passwordChanged }) {
   </main>
 }
 
-function Metric({ label, value, unit }) {
-  return <div className="metric"><dt>{label}</dt><dd>{value}{unit && value !== 'Unavailable' && <small> {unit}</small>}</dd></div>
+function Metric({ label, value, unit, empty = 'Unavailable' }) {
+  return <div className="metric"><dt>{label}</dt>
+    <dd className={value == null ? 'metric-empty' : undefined}>
+      {value ?? empty}{value != null && unit && <small> {unit}</small>}
+    </dd></div>
 }
 
 function Advice({ advice }) {
@@ -113,10 +117,14 @@ function Advice({ advice }) {
       <p>{advice.reason_en}</p>
     </section>
     <dl className="metrics">
-      <Metric label="Next irrigation" value={advice.days_to_next === 0 ? 'Now' : number(advice.days_to_next)}
+      <Metric label="Next irrigation" value={advice.days_to_next === 0 ? 'Now'
+        : advice.days_to_next == null ? null : number(advice.days_to_next)}
+        empty={advice.decision === 'Wait: rain expected' ? 'After rain check' : advice.decision === 'Wait' && advice.predicted_moisture.length ? 'Beyond forecast' : 'Unavailable'}
         unit={advice.days_to_next > 0 ? 'days' : undefined} />
-      <Metric label="Water per acre" value={number(advice.litres_per_acre, 0)} unit="L" />
-      <Metric label="Estimated field runtime" value={number(advice.pump_minutes, 0)} unit="min" />
+      <Metric label="Water per acre" value={advice.litres_per_acre == null ? null : number(advice.litres_per_acre, 0)}
+        unit="L" empty={advice.decision.startsWith('Wait') ? 'None advised' : 'Unavailable'} />
+      <Metric label="Estimated field runtime" value={advice.pump_minutes == null ? null : number(advice.pump_minutes, 0)}
+        unit="min" empty={advice.decision.startsWith('Wait') ? 'None advised' : 'Unavailable'} />
     </dl>
     <section className="panel observations">
       <div><h3>Moisture trigger</h3><p>{percent(advice.threshold)}</p></div>
@@ -281,12 +289,18 @@ function Workspace({ account, fields, token, onExpired, onPasswordChanged }) {
         <div><p className="eyebrow">{team ? `${titleCase(account.role)} workspace` : 'Farmer workspace'}</p>
           <h1>{screen === 'settings' ? 'Settings' : screen === 'activity' ? 'Orchard activity' : screen === 'orchards' ? 'Orchard overview'
             : screen === 'notifications' ? 'Notifications'
-              : screen === 'simulation' ? 'Simulation controls' : field?.name ?? 'Your orchards'}</h1></div>
-        {fieldScreen && fields.length > 0 && <div className="selector">
+              : screen === 'simulation' ? 'Simulation controls' : field?.name ?? 'Your orchards'}</h1>
+          {['advisory', 'moisture'].includes(screen) && field && <p className="workspace-subtitle">
+            {titleCase(field.crop)} · {titleCase(field.orchard_age)} · {titleCase(field.soil_type)} · {titleCase(field.irrigation_method)}
+          </p>}
+        </div>
+        {fieldScreen && fields.length > 0 && <div className="heading-controls"><div className="selector">
           <label htmlFor="orchard-select">Orchard</label>
           <select id="orchard-select" value={selected} onChange={event => setSelected(Number(event.target.value))}>
             {fields.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select></div>}
+          </select></div>
+          {['advisory', 'moisture'].includes(screen) && <button onClick={refresh}>Refresh</button>}
+        </div>}
       </div>
       {stream.active !== null && screen !== 'activity' && <div className="panel stream-actions">
         <span role="status">Sensor simulation running</span><button onClick={stream.stop}>Stop sensor simulation</button>
@@ -306,11 +320,9 @@ function Workspace({ account, fields, token, onExpired, onPasswordChanged }) {
           {item.alerts.length > 0 && <span className="muted">{item.alerts.join(' · ')}</span>}
           <span className="orchard-link">View advisory</span></button>)}
         </div></>}
-      {['advisory', 'moisture'].includes(screen) && field && <>
-        <div className="field-meta"><p>{titleCase(field.crop)} · {titleCase(field.orchard_age)} · {titleCase(field.soil_type)} · {titleCase(field.irrigation_method)}</p>
-          <button onClick={refresh}>Refresh</button></div>
+      {['advisory', 'moisture'].includes(screen) && field &&
         <FieldDetail key={field.id} revision={reload} field={field} token={token} screen={screen} onExpired={onExpired} />
-      </>}
+      }
       {screen === 'simulation' && field && <SimulationControls key={field.id} field={field} token={token}
         request={request} onExpired={onExpired} onResult={result => {
           setUpdatedFields(previous => ({ ...previous, [field.id]: result.field }))
