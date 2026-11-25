@@ -11,3 +11,8 @@ python -m uvicorn app.main:app --app-dir backend
 ```
 
 The backend exposes `GET /health`. See [agronomist verification](docs/assumptions.md) for prototype settings.
+
+From the repository root, generate one JSON reading labeled `DEMO DATA` with
+`PYTHONPATH=backend python -m simulator.simulate --soil loam`. Add `--loop`
+for periodic output. Manual simulation calls use `Simulator.advance()`.
+Database persistence is scheduled for build step 5.

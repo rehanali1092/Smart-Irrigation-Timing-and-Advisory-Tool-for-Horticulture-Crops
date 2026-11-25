@@ -8,6 +8,7 @@ from app.core.water_balance import (
     crop_et, daily_depletion, readily_available_water, root_moisture,
     total_available_water,
 )
+from app.services.quality import QualityResult
 
 CROPS = load_config("crops")
 SOILS = load_config("soils")
@@ -60,7 +61,7 @@ def advise(*, crop: str, age: str, soil: str, method: str, depletion_mm: float,
            data_source: Literal["demo", "live"], sensor_stale: bool = False,
            weather_stale: bool = False, adaptive_threshold: float | None = None,
            rain_delays_used: int = 0, rain_did_not_arrive: bool = False,
-           policy: Policy = DEFAULT_POLICY) -> Advisory:
+           policy: Policy = DEFAULT_POLICY, quality: QualityResult | None = None) -> Advisory:
     """Evaluate one decision. Carry returned delay count until logged irrigation."""
     label = "DEMO DATA" if data_source == "demo" else None
     alerts: list[str] = []
@@ -77,7 +78,10 @@ def advise(*, crop: str, age: str, soil: str, method: str, depletion_mm: float,
         return Advisory("Check field", "Review the current water balance.",
                         ("Invalid depletion",), data_source, label, rain_delays_used)
 
-    if sensor_stale:
+    if quality is not None:
+        alerts.extend(quality.alerts)
+        measured_moisture = quality.observed_moisture
+    elif sensor_stale:
         alerts.append("Stale sensor data; using water balance")
         measured_moisture = None
     elif measured_moisture is None:

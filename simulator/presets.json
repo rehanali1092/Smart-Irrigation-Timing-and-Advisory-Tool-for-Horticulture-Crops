@@ -1,0 +1,16 @@
+{
+  "data_label": "DEMO DATA",
+  "verify": true,
+  "soils": {"sandy": "sand", "loam": "loam", "clay": "clay"},
+  "interval_minutes": 15,
+  "initial_depletion_fraction": 0.4,
+  "daily_et0_mm": 5,
+  "air_temp_c": 30,
+  "soil_temp_c": 27,
+  "humidity_pct": 55,
+  "temperature_noise_c": 0.3,
+  "humidity_noise_pct": 1,
+  "moisture_noise": 0.002,
+  "moisture_depth_offset": 0.003,
+  "spike_offset": 0.12
+}

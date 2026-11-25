@@ -1,0 +1,12 @@
+{
+  "verify": true,
+  "max_age_minutes": 45,
+  "moisture_jump": 0.08,
+  "ranges": {
+    "moisture_15cm": [0, 1],
+    "moisture_30cm": [0, 1],
+    "soil_temp_c": [-20, 70],
+    "air_temp_c": [-20, 65],
+    "humidity_pct": [0, 100]
+  }
+}
