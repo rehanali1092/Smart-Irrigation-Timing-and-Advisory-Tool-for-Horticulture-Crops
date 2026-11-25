@@ -1,0 +1,77 @@
+import os
+from contextlib import contextmanager
+from functools import lru_cache
+from pathlib import Path
+
+from sqlalchemy import JSON, ForeignKey, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str]
+    role: Mapped[str]
+
+
+class Field(Base):
+    __tablename__ = "fields"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str]
+    crop: Mapped[str]
+    orchard_age: Mapped[str]
+    soil_type: Mapped[str]
+    irrigation_method: Mapped[str]
+    area_acres: Mapped[float]
+    pump_discharge_lps: Mapped[float]
+    lat: Mapped[float]
+    lon: Mapped[float]
+    depletion_mm: Mapped[float]
+    rain_delays_used: Mapped[int] = mapped_column(default=0)
+
+
+class FieldEvent(Base):
+    __tablename__ = "field_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    field_id: Mapped[int] = mapped_column(ForeignKey("fields.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str]
+    timestamp: Mapped[str]
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+DEFAULT_DB = Path(__file__).resolve().parents[2] / "irrigation.db"
+
+
+@lru_cache
+def engine_for(url: str):
+    engine = create_engine(url)
+    if engine.dialect.name == "sqlite":
+        @event.listens_for(engine, "connect")
+        def enable_foreign_keys(connection, _):
+            connection.execute("PRAGMA foreign_keys=ON")
+    return engine
+
+
+def get_engine():
+    return engine_for(os.environ.get("DATABASE_URL", f"sqlite:///{DEFAULT_DB}"))
+
+
+def initialize_db():
+    Base.metadata.create_all(get_engine())
+
+
+@contextmanager
+def session_scope():
+    with Session(get_engine()) as session, session.begin():
+        yield session
+
+
+def get_session():
+    with session_scope() as session:
+        yield session

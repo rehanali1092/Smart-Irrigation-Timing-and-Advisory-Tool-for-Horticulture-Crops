@@ -1,0 +1,9 @@
+{
+  "verify": true,
+  "data_label": "DEMO DATA",
+  "history_days": 30,
+  "area_acres": 1,
+  "pump_discharge_lps": 20,
+  "token_hours": 4,
+  "minimum_secret_bytes": 32
+}

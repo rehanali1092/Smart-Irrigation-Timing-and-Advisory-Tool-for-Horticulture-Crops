@@ -7,6 +7,8 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r backend/requirements.txt
 python -m pytest
+export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+python backend/seed_demo.py
 python -m uvicorn app.main:app --app-dir backend
 ```
 
@@ -15,4 +17,20 @@ The backend exposes `GET /health`. See [agronomist verification](docs/assumption
 From the repository root, generate one JSON reading labeled `DEMO DATA` with
 `PYTHONPATH=backend python -m simulator.simulate --soil loam`. Add `--loop`
 for periodic output. Manual simulation calls use `Simulator.advance()`.
-Database persistence is scheduled for build step 5.
+The seed command stores 30 days of simulator output across four orchards in
+`backend/irrigation.db`. Set `DATABASE_URL` to override the SQLite database.
+For PostgreSQL, install `psycopg` and use a `postgresql+psycopg://` URL.
+
+Demo-only accounts (all use `Demo@1234`):
+
+| Email | Role |
+| --- | --- |
+| `farmer@demo.pk` | Farmer |
+| `farmer2@demo.pk` | Second farmer |
+| `officer@demo.pk` | Officer |
+| `admin@demo.pk` | Admin |
+
+`POST /auth/login` accepts a JSON email and password. Use the returned token
+as `Authorization: Bearer <token>`. The admin can create accounts via
+`POST /admin/users` and restore seeded orchards via `POST /admin/reset-demo`.
+The frontend will handle logout by clearing its access token.
