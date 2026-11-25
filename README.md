@@ -55,7 +55,10 @@ In the app, admins land in **System administration** to create accounts,
 review the simulated data inventory and restore the four seeded orchards.
 Officers land in **Orchard overview** to review alerts and run scenarios.
 **Orchard setup** lets officers add or edit a demo orchard and assign it to a
-farmer. **Advisory → Record irrigation** logs applied volume or converts pump
+farmer. Use **+ Add orchard** from the officer dashboard or the setup page.
+After updating the application, stop any older running instance with Ctrl+C
+and start it again with `npm run dev` so new API routes are available.
+**Advisory → Record irrigation** logs applied volume or converts pump
 runtime using the orchard's discharge. The advisory compares recommended and
 recorded volume and shows the subsequent moisture change when usable readings
 exist on both sides of the event.

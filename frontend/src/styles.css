@@ -191,6 +191,8 @@ td, th { padding: .5rem .6rem; border-bottom: 1px solid var(--border); white-spa
 .report-form { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; margin: .8rem 0; }
 .weather-source { display: grid; gap: .25rem; max-width: 21rem; }
 .orchard-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1.15rem; }
+.orchard-setup-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: .75rem 1rem; }
+.orchard-setup-toolbar .weather-source { flex: 1 1 13rem; }
 .form-submit { justify-self: start; }
 .record-summary { display: grid; gap: .45rem; border-top: 1px solid var(--border); margin-top: 1rem; padding-block: .9rem; }
 .record-summary dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }

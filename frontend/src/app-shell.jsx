@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 const icons = {
   orchards: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   setup: 'M12 21v-8M12 16C7 16 4 13 4 8c5 0 8 3 8 8Zm0-3c0-5 3-8 8-8 0 5-3 8-8 8Z',
+  add: 'M12 5v14M5 12h14',
   advisory: 'M20 13a8 8 0 0 1-16 0c0-4 8-11 8-11s8 7 8 11Z M8 13a4 4 0 0 0 4 4',
   moisture: 'M2 7c3-4 7-4 10 0s7 4 10 0M2 12c3-4 7-4 10 0s7 4 10 0M2 17c3-4 7-4 10 0s7 4 10 0',
   weather: 'M6 15a4 4 0 0 1 0-8 5 5 0 0 1 9.5 1.5A3.25 3.25 0 1 1 17 15H6m2 3-1 2m5-2-1 2m5-2-1 2',

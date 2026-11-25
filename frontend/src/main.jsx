@@ -11,7 +11,7 @@ import { Activity, Settings, useSensorStream } from './workspace-tools.jsx'
 import { BrandMark, Icon, WorkspaceFrame } from './app-shell.jsx'
 import orchardImage from './assets/citrus-orchard.webp'
 import { WeatherView } from './weather.jsx'
-import { OrchardSetup } from './orchard-setup.jsx'
+import { AddOrchardButton, OrchardSetup } from './orchard-setup.jsx'
 import { IrrigationRecord } from './irrigation-record.jsx'
 import './styles.css'
 
@@ -241,6 +241,7 @@ function FieldDetail({ field, token, screen, onExpired, advisory, history, onRec
 function Workspace({ account, fields: initialFields, token, onExpired, onLogout, onPasswordChanged }) {
   const team = account.role !== 'farmer'
   const [screen, setScreen] = useState(team ? 'orchards' : 'advisory')
+  const [openAdd, setOpenAdd] = useState(false)
   const [selected, setSelected] = useState(initialFields[0]?.id)
   const [updatedFields, setUpdatedFields] = useState({})
   const fieldMap = new Map(initialFields.map(item => [item.id, item]))
@@ -278,7 +279,7 @@ function Workspace({ account, fields: initialFields, token, onExpired, onLogout,
     ? (advisory.updatedAt && history.updatedAt && (advisory.updatedAt < history.updatedAt ? advisory.updatedAt : history.updatedAt))
     : advisory.updatedAt
   return <WorkspaceFrame account={account} onLogout={onLogout} label="Orchard management"
-    tabs={tabs} screen={screen} onSelect={setScreen}>
+    tabs={tabs} screen={screen} onSelect={key => { setOpenAdd(false); setScreen(key) }}>
       <div className="workspace-heading">
         <div className="workspace-title">
           <h1>{screen === 'settings' ? 'Settings' : screen === 'activity' ? 'Orchard activity' : screen === 'orchards' ? 'Orchard overview'
@@ -290,6 +291,7 @@ function Workspace({ account, fields: initialFields, token, onExpired, onLogout,
             {titleCase(field.crop)} · {titleCase(field.orchard_age)} · {titleCase(field.soil_type)} · {titleCase(field.irrigation_method)}
           </p>}
         </div>
+        {screen === 'orchards' && team && <AddOrchardButton onClick={() => { setOpenAdd(true); setScreen('setup') }} />}
         {fieldScreen && fields.length > 0 && <div className="heading-controls"><div className="selector">
           <label htmlFor="orchard-select">Orchard</label>
           <select id="orchard-select" value={selected} onChange={event => setSelected(Number(event.target.value))}>
@@ -328,7 +330,7 @@ function Workspace({ account, fields: initialFields, token, onExpired, onLogout,
       {screen === 'weather' && field && <WeatherView key={field.id} field={field} request={request}
         token={token} onExpired={onExpired} revision={reload} cadence={cadence} />}
       {screen === 'setup' && <OrchardSetup fields={fields} request={request} token={token}
-        onExpired={onExpired} onSaved={item => {
+        onExpired={onExpired} focusOnOpen={openAdd} onSaved={item => {
           setUpdatedFields(previous => ({ ...previous, [item.id]: item }))
           setSelected(item.id)
           refresh()

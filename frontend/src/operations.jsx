@@ -14,7 +14,7 @@ export function useWorkspaceData(path, request, token, revision, onExpired, poll
       } catch (failure) {
         if (controller.signal.aborted) return
         if (failure.status === 401) onExpired()
-        else setState(current => ({ ...current, path, error: failure.message, pending: false }))
+        else setState(current => ({ ...current, path, error: failure.message, status: failure.status, pending: false }))
       } finally {
         if (!controller.signal.aborted) {
           if (pollSeconds > 0) timer = setTimeout(load, pollSeconds * 1000)

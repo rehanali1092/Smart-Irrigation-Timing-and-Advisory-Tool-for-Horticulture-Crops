@@ -1,24 +1,49 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Icon } from './app-shell.jsx'
 import { useWorkspaceData } from './operations.jsx'
 
 const label = value => value.replaceAll('_', ' ').replace(/^./, char => char.toUpperCase())
 
-export function OrchardSetup({ fields, onSaved, request, token, onExpired }) {
+export function AddOrchardButton({ onClick }) {
+  return <button type="button" className="primary icon-button" onClick={onClick}>
+    <Icon name="add" />Add orchard
+  </button>
+}
+
+export function OrchardSetup({ fields, onSaved, request, token, onExpired, focusOnOpen }) {
   const [selected, select] = useState('')
-  const { data, error } = useWorkspaceData('/orchard-setup/options', request, token, 0, onExpired)
+  const [revision, setRevision] = useState(0)
+  const { data, error, status, pending } = useWorkspaceData('/orchard-setup/options', request, token, revision, onExpired)
   const [notice, setNotice] = useState('')
+  const [focusNew, setFocusNew] = useState(focusOnOpen)
+  const nameInput = useRef(null)
+  useEffect(() => {
+    if (focusNew && !selected && data) {
+      nameInput.current?.focus()
+      setFocusNew(false)
+    }
+  }, [focusNew, selected, data])
   const field = fields.find(item => String(item.id) === selected)
   return <div className="operations">
-    <label className="weather-source">Orchard profile
-      <select value={selected} onChange={event => { select(event.target.value); setNotice('') }}>
-        <option value="">Add a new orchard</option>
-        {fields.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>
-    </label>
-    {error && <p className="error" role="alert">{error}</p>}
+    <div className="orchard-setup-toolbar">
+      <div className="weather-source">
+        <label htmlFor="edit-orchard">Edit existing orchard</label>
+        <select id="edit-orchard" value={selected} onChange={event => { select(event.target.value); setNotice('') }}>
+          <option value="">Select an orchard</option>
+          {fields.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </div>
+      <AddOrchardButton onClick={() => { select(''); setNotice(''); setFocusNew(true) }} />
+    </div>
+    {error && <div className="panel operations">
+      <p className="error" role="alert">{status === 404
+        ? 'The running backend could not find the orchard setup endpoint. Stop the app with Ctrl+C, start it with npm run dev, and reopen this page.'
+        : error}</p>
+      <button className="form-submit" type="button" disabled={pending} onClick={() => setRevision(value => value + 1)}>Retry</button>
+    </div>}
     {notice && <p className="panel" role="status">{notice}</p>}
     {!data && !error && <p role="status">Loading orchard options…</p>}
-    {data && <OrchardForm key={selected} field={field} options={data} request={request}
+    {data && <OrchardForm key={selected} field={field} options={data} request={request} nameInput={nameInput}
       token={token} onExpired={onExpired} saved={item => {
         onSaved(item)
         setNotice(`${item.name} saved.`)
@@ -27,7 +52,7 @@ export function OrchardSetup({ fields, onSaved, request, token, onExpired }) {
   </div>
 }
 
-function OrchardForm({ field, options, request, token, onExpired, saved }) {
+function OrchardForm({ field, options, request, token, onExpired, saved, nameInput }) {
   const [crop, setCrop] = useState(field?.crop ?? Object.keys(options.crops)[0])
   const [age, setAge] = useState(field?.orchard_age ?? '')
   const [error, setError] = useState('')
@@ -52,7 +77,7 @@ function OrchardForm({ field, options, request, token, onExpired, saved }) {
     <div className="section-top"><h2>{field ? 'Edit orchard' : 'New orchard'}</h2><span className="tag">DEMO DATA</span></div>
     <form className="admin-form" onSubmit={submit}>
       <div className="orchard-form-grid">
-        <label>Orchard name<input name="name" required maxLength={120} defaultValue={field?.name} /></label>
+        <label>Orchard name<input ref={nameInput} name="name" required maxLength={120} defaultValue={field?.name} /></label>
         <label>Assigned farmer<select name="owner_id" required defaultValue={options.farmers.some(user => user.id === field?.owner_id) ? field.owner_id : ''}>
           <option value="" disabled>Select farmer</option>
           {options.farmers.map(user => <option key={user.id} value={user.id}>{user.email}</option>)}
