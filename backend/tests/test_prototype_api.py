@@ -10,6 +10,9 @@ from sqlalchemy import select
 from app.main import app
 from app.models.db import User, initialize_db, session_scope
 from app.services.demo import PASSWORD, seed_demo
+from app.services.field_advice import weather as weather_service
+from app.services.weather import Weather
+from app.core.advisory import ForecastDay
 
 
 def test_seeded_prototype_workflow(tmp_path, monkeypatch):
@@ -145,6 +148,16 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             heat_weather = (await client.get(f"{own_url}/weather", headers=farmer)).json()
             assert heat_weather["forecast_kind"] == "scenario"
             assert heat_weather["forecast"][0]["tmax_c"] == 44
+            original_weather = weather_service.get
+            with monkeypatch.context() as patch:
+                patch.setattr(weather_service, "get", lambda *, demo=True, **location:
+                              original_weather(**location) if demo else
+                              Weather((ForecastDay(2, 0, 25), ForecastDay(2, 0, 25)), {}, "live"))
+                preview = (await client.get(f"{own_url}/advisory?weather_source=live", headers=farmer)).json()
+            assert preview["preview"] and preview["forecast_source"] == "live"
+            assert preview["data_label"] == "DEMO DATA"
+            assert preview["decision"] == "Wait"
+            assert (await client.get(f"{own_url}/advisory", headers=farmer)).json()["decision"] == "Irrigate now"
             hot = await simulate("hot_dry")
             assert hot["advice"]["decision"] == "Irrigate now"
             fault = await simulate("sensor_fault", fault="dropout")
@@ -192,6 +205,23 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             assert (await client.get("/notifications", headers=farmer)).json() == [
                 {**note, "read": True} if note["id"] == alert_id else note for note in notes
             ]
+
+            # Use the same demo orchard to verify both inputs affect the decision.
+            rain_plan = await simulate("rain_forecast", orchard=field_id)
+            assert rain_plan["advice"]["decision"] == "Wait: rain expected"
+            missed_plan = await simulate("rain_missed", orchard=field_id)
+            assert missed_plan["advice"]["decision"] == "Irrigate now"
+            recommended = missed_plan["advice"]["litres_per_acre"]
+            assert recommended > 0  # The test orchard is one acre.
+            watering = await client.post(f"/fields/{field_id}/irrigation", headers=farmer,
+                                         json={"litres": recommended})
+            assert watering.status_code == 201
+            assert watering.json()["affects_balance"]
+            assert watering.json()["depletion_mm"] < 1e-9
+            post_irrigation = (await client.get(f"/fields/{field_id}/advisory", headers=farmer)).json()
+            assert post_irrigation["decision"] == "Wait"
+            assert post_irrigation["rain_delays_used"] == 0
+            assert post_irrigation["last_irrigation"]["applied_litres"] == recommended
 
             for email in ("farmer@demo.pk", "missing@example.com"):
                 result = await client.post("/auth/recovery", json={"email": email})

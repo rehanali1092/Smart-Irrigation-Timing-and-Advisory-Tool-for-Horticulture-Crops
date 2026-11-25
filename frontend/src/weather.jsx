@@ -20,6 +20,7 @@ function format(value, unit = '') {
 
 function WeatherReport({ fieldId, source, request, token, onExpired, revision, cadence }) {
   const [refresh, setRefresh] = useState(0)
+  const [preview, setPreview] = useState(0)
   const live = source === 'live'
   const { data, error, pending } = useWorkspaceData(
     `/fields/${fieldId}/weather?source=${source}`, request, token, `${revision}-${refresh}`, onExpired,
@@ -28,6 +29,10 @@ function WeatherReport({ fieldId, source, request, token, onExpired, revision, c
   const current = data?.payload?.current
   const forecast = data?.forecast ?? []
   const scenario = data?.forecast_kind === 'scenario'
+  const combined = useWorkspaceData(
+    live && preview ? `/fields/${fieldId}/advisory?weather_source=live` : null,
+    request, token, preview, onExpired,
+  )
   return <>
     <section className="panel weather-conditions" aria-labelledby="weather-conditions">
       <div className="section-top">
@@ -59,7 +64,7 @@ function WeatherReport({ fieldId, source, request, token, onExpired, revision, c
         {!live && <span className="tag">DEMO DATA</span>}
       </div>
       <p className="operations-copy muted">{live
-        ? 'Live weather is shown for reference. Demo advisories use simulated weather.'
+        ? 'The main advisory uses simulated weather. Use the preview below to compare the decision with a live forecast.'
         : 'This is the forecast used by the orchard advisory.'}</p>
       <div className="weather-days">
         {forecast.map((day, index) => {
@@ -78,6 +83,18 @@ function WeatherReport({ fieldId, source, request, token, onExpired, revision, c
           </div>
         })}
       </div>
+    </section>}
+    {live && <section className="panel operations">
+      <div className="section-top"><h2>Advisory preview</h2><span className="tag">DEMO DATA + LIVE WEATHER</span></div>
+      <p>Combine this orchard’s simulated soil readings and irrigation history with the live forecast. The preview leaves the current demo advisory and rain-delay history unchanged.</p>
+      <button type="button" className="primary form-submit" disabled={combined.pending || !forecast.length || data?.stale}
+        onClick={() => setPreview(value => value + 1)}>{combined.pending ? 'Calculating…' : 'Preview with live weather'}</button>
+      {combined.error && <p className="error" role="alert">{combined.error}</p>}
+      {combined.data && <div role="status">
+        {combined.data.forecast_fresh ? <><h3>{combined.data.decision}</h3><p>{combined.data.reason_en}</p>
+          {combined.data.litres_per_acre != null && <p>{format(combined.data.litres_per_acre, 'L per acre')}</p>}</>
+          : <p>Live forecast is unavailable or stale. The preview requires a fresh forecast.</p>}
+      </div>}
     </section>}
   </>
 }

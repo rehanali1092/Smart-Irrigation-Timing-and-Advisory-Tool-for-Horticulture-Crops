@@ -124,6 +124,8 @@ function Advice({ advice }) {
         <div><dt>{advice.moisture_source === 'model' ? 'Root-zone moisture (model)' : 'Root-zone moisture'}</dt>
           <dd>{percent(advice.root_zone_moisture, 2)}</dd></div>
         <div><dt>Moisture trigger</dt><dd>{percent(advice.threshold)}</dd></div>
+        {advice.threshold != null && advice.field_capacity != null &&
+          <div><dt>Estimated target band</dt><dd>{percent(advice.threshold)}–{percent(advice.field_capacity)}</dd></div>}
         <div><dt>Last sensor reading</dt>
           <dd>{advice.last_reading_at ? timestamp.format(new Date(advice.last_reading_at)) : 'Unavailable'}</dd></div>
         {advice.water_mm != null && <div><dt>Gross application depth</dt><dd>{number(advice.water_mm)} mm</dd></div>}

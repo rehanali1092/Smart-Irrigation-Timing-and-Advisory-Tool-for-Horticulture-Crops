@@ -39,7 +39,7 @@ def advisory_weather(field, active):
     return outlook
 
 
-def evaluate_field(database, field, *, current_check=False):
+def evaluate_field(database, field, *, current_check=False, live_preview=False):
     state = database.get(SimulationState, field.id)
     active = state.active if state else {}
     now = datetime.now(timezone.utc)
@@ -77,10 +77,11 @@ def evaluate_field(database, field, *, current_check=False):
         )
         if active.get("fault") == "spike" and not quality.alerts:
             quality = QualityResult(None, model, ("Moisture spike; using water balance",))
-    outlook = advisory_weather(field, active)
+    outlook = (weather.get(demo=False, latitude=field.lat, longitude=field.lon)
+               if live_preview else advisory_weather(field, active))
     forecast = outlook.forecast
     delays = field.rain_delays_used
-    if active.get("delay_active") and not current_check:
+    if active.get("delay_active") and not current_check and not live_preview:
         # A refresh displays the same issued decision, while a new simulation event rechecks it.
         delays = max(0, delays - 1)
     calibration = active.get("calibration")
@@ -90,7 +91,7 @@ def evaluate_field(database, field, *, current_check=False):
         area_acres=field.area_acres, discharge_lps=field.pump_discharge_lps,
         forecast=forecast, measured_moisture=None, data_source="demo",
         weather_stale=outlook.stale, quality=quality, rain_delays_used=delays,
-        rain_did_not_arrive=active.get("rain_missed", False),
+        rain_did_not_arrive=active.get("rain_missed", False) and not live_preview,
         adaptive_threshold=calibration["new_threshold"] if calibration else None,
     )
     predicted = result.predicted_moisture
@@ -118,7 +119,11 @@ def evaluate_field(database, field, *, current_check=False):
     return {
         **asdict(result),
         "predicted_moisture": predicted,
-        "alerts": [*result.alerts, *active.get("notice_alerts", [])],
+        "alerts": [*result.alerts, *active.get("notice_alerts", []),
+                   *([outlook.warning] if outlook.warning else [])],
+        "forecast_source": outlook.data_source,
+        "forecast_fresh": bool(outlook.forecast) and not outlook.stale,
+        "preview": live_preview,
         "reason_ur": None,
         "field_capacity": fc,
         "wilting_point": wp,

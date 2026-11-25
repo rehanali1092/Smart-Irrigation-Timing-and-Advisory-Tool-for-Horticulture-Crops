@@ -405,8 +405,10 @@ def irrigate(field_id: int, body: IrrigationInput, actor: Actor, database: Datab
 
 
 @router.get("/fields/{field_id}/advisory")
-def field_advisory(field_id: int, actor: Actor, database: Database):
-    return evaluate_field(database, visible_field(database, actor, field_id))
+def field_advisory(field_id: int, actor: Actor, database: Database,
+                   weather_source: Literal["demo", "live"] = "demo"):
+    return evaluate_field(database, visible_field(database, actor, field_id),
+                          live_preview=weather_source == "live")
 
 
 @router.get("/fields/{field_id}/compare")

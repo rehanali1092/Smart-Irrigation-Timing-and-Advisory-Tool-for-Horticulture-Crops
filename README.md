@@ -69,9 +69,10 @@ the workspace closes. Farmers can follow the log for their own orchards.
 The Advisory and Soil moisture screens auto-refresh at the selected interval.
 The **Weather** page shows the current demo forecast used for advice, including
 scenario overrides. Select **Live weather (Open-Meteo)** for current conditions
-and the local forecast when internet is available. The live panel honors the
-forecast cache and labels stale or unavailable data. Demo recommendations use
-simulated weather.
+and the local forecast when internet is available. **Preview with live weather**
+recalculates advice using that forecast and the orchard's DEMO DATA, without
+changing the offline advisory or irrigation history. See the
+[field pilot checklist](docs/field-pilot.md) for edge tools and hardware validation.
 
 **Settings** includes password change and a device-local refresh interval.
 **Forgot password?** sends a recovery request to the demo admin for a farmer
