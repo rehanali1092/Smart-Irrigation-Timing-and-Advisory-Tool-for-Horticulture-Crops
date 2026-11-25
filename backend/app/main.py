@@ -5,5 +5,5 @@ app = FastAPI(title="Smart Irrigation Advisor Prototype", docs_url=None,
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
     return {"status": "ok"}
