@@ -1,13 +1,9 @@
-from dataclasses import replace
-
 import pytest
 
-from app.core.advisory import DEFAULT_POLICY, ForecastDay, advise
+from app.core.advisory import ForecastDay, advise
 
 # DEMO DATA: synthetic forecast, field and policy inputs for exercising decisions.
 DEMO_RAIN = (ForecastDay(2, 8, 30), ForecastDay(2, 0, 30))
-DEMO_POLICY = replace(DEFAULT_POLICY, effective_rain_threshold_mm=5,
-                      stress_margin_fraction_of_taw=0.10)
 
 
 def demo_advice(**overrides):
@@ -18,7 +14,7 @@ def demo_advice(**overrides):
 
 
 def test_raw_trigger_and_water_estimates():
-    result = demo_advice()
+    result = demo_advice(forecast=None)
     assert result.decision == "Irrigate now"
     assert result.days_to_next == 0
     assert result.net_mm == 39
@@ -37,27 +33,29 @@ def test_forecast_tracks_effective_rain_and_crossing_time():
 
 
 def test_adaptive_moisture_trigger():
-    result = demo_advice(depletion_mm=0, adaptive_threshold=0.21, measured_moisture=0.20)
+    result = demo_advice(depletion_mm=0, adaptive_threshold=0.21,
+                         measured_moisture=0.20, forecast=None)
     assert result.decision == "Irrigate now"
     assert result.threshold == 0.21
     assert result.net_mm == pytest.approx(30)
 
 
 def test_heat_raises_alert_and_advances_trigger():
-    policy = replace(DEFAULT_POLICY, heat_limit_c=40, heat_trigger_multiplier=0.8)
-    result = demo_advice(depletion_mm=33, forecast=(ForecastDay(2, 0, 42),),
-                         policy=policy)
+    result = demo_advice(depletion_mm=33, forecast=(ForecastDay(2, 0, 42),))
     assert result.decision == "Irrigate now"
     assert "Heat stress forecast" in result.alerts
 
 
 def test_rain_may_delay_once_in_cycle():
-    first = demo_advice(policy=DEMO_POLICY)
+    first = demo_advice()
     assert first.decision == "Wait: rain expected"
     assert first.rain_delays_used == 1
-    second = demo_advice(policy=DEMO_POLICY, rain_delays_used=first.rain_delays_used)
+    second = demo_advice(rain_delays_used=first.rain_delays_used)
     assert second.decision == "Irrigate now"
     assert second.rain_delays_used == 1
+    stressed = demo_advice(depletion_mm=47)
+    assert stressed.decision == "Irrigate now"
+    assert stressed.rain_delays_used == 0
 
 
 @pytest.mark.parametrize("overrides", [
@@ -68,11 +66,11 @@ def test_rain_may_delay_once_in_cycle():
     {"weather_stale": True},
 ])
 def test_rain_delay_blocked_when_safety_cannot_be_established(overrides):
-    assert demo_advice(policy=DEMO_POLICY, **overrides).decision == "Irrigate now"
+    assert demo_advice(**overrides).decision == "Irrigate now"
 
 
 def test_failed_rain_forecast_included_in_reason():
-    result = demo_advice(policy=DEMO_POLICY, rain_did_not_arrive=True)
+    result = demo_advice(rain_did_not_arrive=True)
     assert result.decision == "Irrigate now"
     assert "rain did not arrive" in result.reason_en
 
@@ -84,7 +82,7 @@ def test_failed_rain_forecast_included_in_reason():
     ({"discharge_lps": 0}, "Invalid pump discharge"),
 ])
 def test_fallback_issues(overrides, alert):
-    result = demo_advice(**overrides)
+    result = demo_advice(**({"forecast": None} | overrides))
     assert result.decision == "Irrigate now"
     assert any(message.startswith(alert) for message in result.alerts)
 
