@@ -1,0 +1,12 @@
+{
+  "citrus": {
+    "verify": true,
+    "root_depth_m": 0.6,
+    "depletion_fraction": 0.5,
+    "ages": {
+      "young": {"canopy_fraction": 0.20, "kc": 0.45},
+      "medium": {"canopy_fraction": 0.50, "kc": 0.60},
+      "mature": {"canopy_fraction": 0.70, "kc": 0.65}
+    }
+  }
+}

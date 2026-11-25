@@ -1,0 +1,9 @@
+{
+  "verify": true,
+  "rain_window_days": 2,
+  "rain_delay_limit": 1,
+  "effective_rain_threshold_mm": null,
+  "heat_limit_c": null,
+  "heat_trigger_multiplier": null,
+  "stress_margin_fraction_of_taw": 0
+}

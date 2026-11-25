@@ -1,0 +1,7 @@
+{
+  "sand": {"fc": 0.12, "wp": 0.045, "verify": true},
+  "sandy_loam": {"fc": 0.15, "wp": 0.065, "verify": true},
+  "loam": {"fc": 0.25, "wp": 0.12, "verify": true},
+  "clay_loam": {"fc": 0.335, "wp": 0.205, "verify": true},
+  "clay": {"fc": 0.36, "wp": 0.22, "verify": true}
+}

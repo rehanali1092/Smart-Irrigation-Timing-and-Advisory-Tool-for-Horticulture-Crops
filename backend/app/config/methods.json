@@ -1,0 +1,5 @@
+{
+  "flood": {"efficiency": 0.60, "message": "Notify the farmer to schedule flood irrigation.", "verify": true},
+  "sprinkler": {"efficiency": 0.75, "message": "Plan shorter, more frequent sprinkler applications.", "verify": true},
+  "drip": {"efficiency": 0.90, "message": "Plan shorter, more frequent drip applications.", "verify": true}
+}
