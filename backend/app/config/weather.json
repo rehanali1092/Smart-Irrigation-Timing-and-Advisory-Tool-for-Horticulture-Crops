@@ -1,0 +1,8 @@
+{
+  "latitude": 32.0836,
+  "longitude": 72.6711,
+  "forecast_days": 5,
+  "cache_minutes": 30,
+  "timeout_seconds": 5,
+  "rain_policy": {"verify": true, "effective_fraction": 0.8}
+}
