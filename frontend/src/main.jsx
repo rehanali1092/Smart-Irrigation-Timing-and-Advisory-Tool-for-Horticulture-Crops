@@ -10,11 +10,12 @@ import { AdminWorkspace } from './admin.jsx'
 import { Activity, Settings, useSensorStream } from './workspace-tools.jsx'
 import { BrandMark, Icon, WorkspaceFrame } from './app-shell.jsx'
 import orchardImage from './assets/citrus-orchard.webp'
+import { WeatherView } from './weather.jsx'
 import './styles.css'
 
 const number = (value, digits = 1) => value == null ? 'Unavailable'
   : new Intl.NumberFormat('en', { maximumFractionDigits: digits }).format(value)
-const percent = value => value == null ? 'Unavailable' : `${number(value * 100)}%`
+const percent = (value, digits = 1) => value == null ? 'Unavailable' : `${number(value * 100, digits)}%`
 const titleCase = value => value.replaceAll('_', ' ').replace(/^./, char => char.toUpperCase())
 const timestamp = new Intl.DateTimeFormat('en', {
   timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -22,10 +23,13 @@ const timestamp = new Intl.DateTimeFormat('en', {
 const dateOnly = new Intl.DateTimeFormat('en', {
   timeZone: 'Asia/Karachi', day: 'numeric', month: 'short',
 })
+const syncTime = new Intl.DateTimeFormat('en', {
+  timeZone: 'Asia/Karachi', hour: 'numeric', minute: '2-digit', second: '2-digit',
+})
 
 async function request(path, { token, signal, body } = {}) {
   const response = await fetch(`/api${path}`, {
-    method: body ? 'POST' : 'GET', signal,
+    method: body ? 'POST' : 'GET', signal, cache: 'no-store',
     headers: {
       ...(token && { Authorization: `Bearer ${token}` }),
       ...(body && { 'Content-Type': 'application/json' }),
@@ -115,6 +119,8 @@ function Advice({ advice }) {
     <section className="panel field-summary">
       <h2>Field conditions</h2>
       <dl>
+        <div><dt>{advice.moisture_source === 'model' ? 'Root-zone moisture (model)' : 'Root-zone moisture'}</dt>
+          <dd>{percent(advice.root_zone_moisture, 2)}</dd></div>
         <div><dt>Moisture trigger</dt><dd>{percent(advice.threshold)}</dd></div>
         <div><dt>Last sensor reading</dt>
           <dd>{advice.last_reading_at ? timestamp.format(new Date(advice.last_reading_at)) : 'Unavailable'}</dd></div>
@@ -147,6 +153,7 @@ function Moisture({ events, advice, eventsError }) {
   const observed = events?.filter(event => event.kind === 'reading').slice(0, 30).reverse() ?? []
   const points = observed.map(event => ({
     id: event.id, label: dateOnly.format(new Date(event.timestamp)),
+    sampleTime: timestamp.format(new Date(event.timestamp)),
     shallow: event.moisture_15cm * 100, deep: event.moisture_30cm * 100,
   }))
   for (const [index, value] of advice.predicted_moisture.entries()) {
@@ -191,7 +198,7 @@ function Moisture({ events, advice, eventsError }) {
             <Tooltip formatter={value => `${number(value)}%`} labelFormatter={id => {
               const point = points.find(item => item.id === id)
               const labels = [...(eventsByDate.get(point?.label) ?? [])]
-              return [point?.label, ...labels].filter(Boolean).join(' · ')
+              return [point?.sampleTime ?? point?.label, ...labels].filter(Boolean).join(' · ')
             }} />
             {levels.map(([label, value, color, dash]) => <ReferenceLine key={label} y={value * 100}
               stroke={color} strokeDasharray={dash} ifOverflow="extendDomain" />)}
@@ -206,7 +213,7 @@ function Moisture({ events, advice, eventsError }) {
       <details><summary>View chart data</summary>
         <div className="table-scroll"><table>
           <thead><tr><th scope="col">Date</th>{SERIES.map(series => <th key={series.key} scope="col">{series.label}</th>)}<th scope="col">Events</th></tr></thead>
-          <tbody>{points.map(point => <tr key={point.id}><th scope="row">{point.label}</th>
+          <tbody>{points.map(point => <tr key={point.id}><th scope="row">{point.sampleTime ?? point.label}</th>
             {SERIES.map(series => <td key={series.key}>{point[series.key] == null ? '—' : `${number(point[series.key])}%`}</td>)}
             <td>{[...(eventsByDate.get(point.label) ?? [])].join(', ') || '—'}</td></tr>)}</tbody>
         </table></div>
@@ -215,31 +222,13 @@ function Moisture({ events, advice, eventsError }) {
   </section>
 }
 
-function FieldDetail({ field, token, screen, onExpired, revision }) {
-  const [advice, setAdvice] = useState(null)
-  const [events, setEvents] = useState(null)
-  const [error, setError] = useState('')
-  const [eventsError, setEventsError] = useState('')
-  useEffect(() => {
-    const controller = new AbortController()
-    const options = { token, signal: controller.signal }
-    request(`/fields/${field.id}/advisory`, options).then(setAdvice).catch(failure => {
-      if (controller.signal.aborted) return
-      if (failure.status === 401) onExpired()
-      else setError(failure.message)
-    })
-    request(`/fields/${field.id}/history?limit=100`, options).then(setEvents).catch(failure => {
-      if (controller.signal.aborted) return
-      if (failure.status === 401) onExpired()
-      else setEventsError(failure.message)
-    })
-    return () => controller.abort()
-  }, [field.id, token, onExpired, revision])
+function FieldDetail({ field, token, screen, onExpired, advisory, history }) {
+  const { data: advice, error } = advisory
   return <div className="field-content">
     {error && <p role="alert" className="error">{error}</p>}
     {!advice && !error && <p role="status">Loading orchard advice…</p>}
     {advice && (screen === 'moisture'
-      ? <><Moisture events={events} advice={advice} eventsError={eventsError} />
+      ? <><Moisture events={history.data} advice={advice} eventsError={history.error} />
         {advice.calibration && <Calibration result={advice.calibration} />}</>
       : <><Advice advice={advice} /><ReportDownload field={field} token={token} onExpired={onExpired} /></>)}
   </div>
@@ -262,23 +251,34 @@ function Workspace({ account, fields, token, onExpired, onLogout, onPasswordChan
     setCadence(value)
   }
   const stream = useSensorStream({ request, token, onExpired, onSample: refresh, cadence })
-  const dashboard = useWorkspaceData(team ? '/dashboard' : null, request, token, reload, onExpired)
+  const dashboard = useWorkspaceData(team ? '/dashboard' : null, request, token, reload, onExpired,
+    screen === 'orchards' ? cadence : 0)
   const notifications = useWorkspaceData('/notifications', request, token, reload, onExpired)
   const unread = notifications.data?.filter(entry => !entry.read).length ?? 0
   const tabs = [...(team ? [['orchards', 'Orchards']] : []),
-    ['advisory', 'Advisory'], ['moisture', 'Soil moisture'], ['activity', 'Activity log'], ['compare', 'Compare models'],
+    ['advisory', 'Advisory'], ['moisture', 'Soil moisture'], ['weather', 'Weather'],
+    ['activity', 'Activity log'], ['compare', 'Compare models'],
     ...(team ? [['simulation', 'Simulation controls']] : []),
     ['notifications', 'Notifications', unread], ['settings', 'Settings']]
-  const fieldScreen = ['advisory', 'moisture', 'compare', 'simulation', 'activity'].includes(screen)
+  const showReadings = ['advisory', 'moisture'].includes(screen)
+  const fieldScreen = showReadings || ['weather', 'compare', 'simulation', 'activity'].includes(screen)
+  const advisory = useWorkspaceData(showReadings && field ? `/fields/${field.id}/advisory` : null,
+    request, token, reload, onExpired, cadence)
+  const history = useWorkspaceData(screen === 'moisture' && field ? `/fields/${field.id}/history?limit=100` : null,
+    request, token, reload, onExpired, cadence)
+  const pending = advisory.pending || history.pending
+  const syncedAt = screen === 'moisture'
+    ? (advisory.updatedAt && history.updatedAt && (advisory.updatedAt < history.updatedAt ? advisory.updatedAt : history.updatedAt))
+    : advisory.updatedAt
   return <WorkspaceFrame account={account} onLogout={onLogout} label="Orchard management"
     tabs={tabs} screen={screen} onSelect={setScreen}>
       <div className="workspace-heading">
         <div className="workspace-title">
           <h1>{screen === 'settings' ? 'Settings' : screen === 'activity' ? 'Orchard activity' : screen === 'orchards' ? 'Orchard overview'
             : screen === 'notifications' ? 'Notifications'
-              : screen === 'simulation' ? 'Simulation controls'
+              : screen === 'simulation' ? 'Simulation controls' : screen === 'weather' ? 'Weather'
                 : screen === 'compare' ? 'Compare models' : field?.name ?? 'Your orchards'}</h1>
-          {['advisory', 'moisture'].includes(screen) && field && <p className="workspace-subtitle">
+          {showReadings && field && <p className="workspace-subtitle">
             {titleCase(field.crop)} · {titleCase(field.orchard_age)} · {titleCase(field.soil_type)} · {titleCase(field.irrigation_method)}
           </p>}
         </div>
@@ -287,9 +287,15 @@ function Workspace({ account, fields, token, onExpired, onLogout, onPasswordChan
           <select id="orchard-select" value={selected} onChange={event => setSelected(Number(event.target.value))}>
             {fields.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></div>
-          {['advisory', 'moisture'].includes(screen) && <button className="icon-button" onClick={refresh}><Icon name="refresh" />Refresh</button>}
+          {showReadings && <button className="icon-button refresh-button" disabled={pending} onClick={refresh}>
+            <Icon name="refresh" />{pending ? 'Refreshing…' : 'Refresh'}
+          </button>}
         </div>}
       </div>
+      {showReadings && field && <div className="sync-status">
+        <span>{advisory.error || history.error ? 'Sync interrupted' : `Auto-refresh every ${cadence}s`}</span>
+        {syncedAt && <span>Last synced <time dateTime={syncedAt.toISOString()}>{syncTime.format(syncedAt)} PKT</time></span>}
+      </div>}
       {stream.active !== null && screen !== 'activity' && <div className="panel stream-actions">
         <span role="status">Sensor simulation running</span><button onClick={stream.stop}>Stop sensor simulation</button>
       </div>}
@@ -308,9 +314,11 @@ function Workspace({ account, fields, token, onExpired, onLogout, onPasswordChan
           {item.alerts.length > 0 && <span className="muted">{item.alerts.join(' · ')}</span>}
           <span className="orchard-link">View advisory</span></button>)}
         </div></>}
-      {['advisory', 'moisture'].includes(screen) && field &&
-        <FieldDetail key={field.id} revision={reload} field={field} token={token} screen={screen} onExpired={onExpired} />
+      {showReadings && field &&
+        <FieldDetail field={field} token={token} screen={screen} onExpired={onExpired} advisory={advisory} history={history} />
       }
+      {screen === 'weather' && field && <WeatherView key={field.id} field={field} request={request}
+        token={token} onExpired={onExpired} revision={reload} cadence={cadence} />}
       {screen === 'simulation' && field && <SimulationControls key={field.id} field={field} token={token}
         request={request} onExpired={onExpired} onResult={result => {
           setUpdatedFields(previous => ({ ...previous, [field.id]: result.field }))

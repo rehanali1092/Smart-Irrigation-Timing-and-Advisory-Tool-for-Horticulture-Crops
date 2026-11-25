@@ -4,6 +4,7 @@ const icons = {
   orchards: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   advisory: 'M20 13a8 8 0 0 1-16 0c0-4 8-11 8-11s8 7 8 11Z M8 13a4 4 0 0 0 4 4',
   moisture: 'M2 7c3-4 7-4 10 0s7 4 10 0M2 12c3-4 7-4 10 0s7 4 10 0M2 17c3-4 7-4 10 0s7 4 10 0',
+  weather: 'M6 15a4 4 0 0 1 0-8 5 5 0 0 1 9.5 1.5A3.25 3.25 0 1 1 17 15H6m2 3-1 2m5-2-1 2m5-2-1 2',
   activity: 'M3 12h4l3-7 4 14 3-7h4',
   compare: 'M3 3v18h18M8 16v-4m5 4V8m5 8V5',
   simulation: 'M9 3h6m-5 0v6l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 13h8',

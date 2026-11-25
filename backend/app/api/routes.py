@@ -16,7 +16,7 @@ from app.services.auth import (
     Actor, Database, DUMMY_HASH, hash_password, issue_token, unauthorized, verify_password,
 )
 from app.services.demo import LABEL, add_event, seed_demo
-from app.services.field_advice import evaluate_field, events_for, soil_parameters, weather
+from app.services.field_advice import advisory_weather, evaluate_field, events_for, soil_parameters, weather
 from app.services.report import make_report
 from app.services.scenarios import CONFIG as SCENARIOS, SimulationInput, run_event
 from app.services.weather import CONFIG as WEATHER_CONFIG
@@ -267,9 +267,13 @@ def update_location(field_id: int, body: LocationInput, actor: Actor, database: 
 
 
 @router.get("/fields/{field_id}/weather")
-def field_weather(field_id: int, actor: Actor, database: Database):
+def field_weather(field_id: int, actor: Actor, database: Database,
+                  source: Literal["demo", "live"] = "demo"):
     field = visible_field(database, actor, field_id)
-    return asdict(weather.get(latitude=field.lat, longitude=field.lon))
+    if source == "live":
+        return asdict(weather.get(demo=False, latitude=field.lat, longitude=field.lon))
+    state = database.get(SimulationState, field.id)
+    return asdict(advisory_weather(field, state.active if state else {}))
 
 
 @router.get("/fields/{field_id}/history")

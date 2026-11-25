@@ -67,6 +67,10 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             for suffix in ("", "/history", "/advisory", "/weather", "/compare", "/report.csv"):
                 assert (await client.get(f"/fields/{foreign}{suffix}", headers=farmer)).status_code == 404
             own_url = f"/fields/{own[0]['id']}"
+            weather = (await client.get(f"{own_url}/weather", headers=farmer)).json()
+            assert weather["data_label"] == "DEMO DATA"
+            assert weather["payload"]["current"]["temperature_2m"] == 25
+            assert weather["forecast_kind"] == "standard"
             history = (await client.get(f"{own_url}/history", headers=farmer)).json()
             assert sum(event["kind"] == "reading" for event in history) == 30
             assert {event["data_label"] for event in history} == {"DEMO DATA"}
@@ -124,6 +128,9 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             heat = await simulate("heat_wave")
             assert "Heat stress forecast" in heat["advice"]["alerts"]
             assert heat["advice"]["decision"] == "Irrigate now"
+            heat_weather = (await client.get(f"{own_url}/weather", headers=farmer)).json()
+            assert heat_weather["forecast_kind"] == "scenario"
+            assert heat_weather["forecast"][0]["tmax_c"] == 44
             hot = await simulate("hot_dry")
             assert hot["advice"]["decision"] == "Irrigate now"
             fault = await simulate("sensor_fault", fault="dropout")

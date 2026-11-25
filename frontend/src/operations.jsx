@@ -1,22 +1,31 @@
 import { useEffect, useState } from 'react'
 
-export function useWorkspaceData(path, request, token, revision, onExpired) {
-  const [data, setData] = useState(null)
-  const [error, setError] = useState('')
+export function useWorkspaceData(path, request, token, revision, onExpired, pollSeconds = 0) {
+  const [state, setState] = useState(null)
   useEffect(() => {
     if (!path) return
     const controller = new AbortController()
-    request(path, { token, signal: controller.signal }).then(result => {
-      setData(result)
-      setError('')
-    }).catch(failure => {
-      if (controller.signal.aborted) return
-      if (failure.status === 401) onExpired()
-      else setError(failure.message)
-    })
-    return () => controller.abort()
-  }, [path, request, token, revision, onExpired])
-  return { data, error }
+    let timer
+    async function load() {
+      try {
+        const result = await request(path, { token, signal: controller.signal })
+        if (controller.signal.aborted) return
+        setState({ path, data: result, error: '', updatedAt: new Date(), pending: false })
+      } catch (failure) {
+        if (controller.signal.aborted) return
+        if (failure.status === 401) onExpired()
+        else setState(current => ({ ...current, path, error: failure.message, pending: false }))
+      } finally {
+        if (!controller.signal.aborted) {
+          if (pollSeconds > 0) timer = setTimeout(load, pollSeconds * 1000)
+        }
+      }
+    }
+    setState(current => ({ ...(current?.path === path ? current : null), path, pending: true, error: '' }))
+    load()
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [path, request, token, revision, onExpired, pollSeconds])
+  return state?.path === path ? state : { data: null, error: '', pending: Boolean(path), updatedAt: null }
 }
 
 export function SimulationControls({ field, request, token, onExpired, onResult }) {

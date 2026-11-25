@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -27,6 +27,16 @@ def soil_parameters(field):
 def reading_from(event):
     values = {key: event.payload[key] for key in Reading.__dataclass_fields__ if key != "timestamp"}
     return Reading(timestamp=datetime.fromisoformat(event.timestamp), **values)
+
+
+def advisory_weather(field, active):
+    outlook = weather.get(latitude=field.lat, longitude=field.lon)
+    if active.get("forecast"):
+        return replace(
+            outlook, forecast=tuple(ForecastDay(**day) for day in active["forecast"]),
+            forecast_kind="scenario",
+        )
+    return outlook
 
 
 def evaluate_field(database, field, *, current_check=False):
@@ -61,8 +71,8 @@ def evaluate_field(database, field, *, current_check=False):
         )
         if active.get("fault") == "spike" and not quality.alerts:
             quality = QualityResult(None, model, ("Moisture spike; using water balance",))
-    outlook = weather.get(latitude=field.lat, longitude=field.lon)
-    forecast = tuple(ForecastDay(**day) for day in active["forecast"]) if active.get("forecast") else outlook.forecast
+    outlook = advisory_weather(field, active)
+    forecast = outlook.forecast
     delays = field.rain_delays_used
     if active.get("delay_active") and not current_check:
         # A refresh displays the same issued decision, while a new simulation event rechecks it.
@@ -97,5 +107,7 @@ def evaluate_field(database, field, *, current_check=False):
         "field_capacity": fc,
         "wilting_point": wp,
         "last_reading_at": reading.timestamp if reading else None,
+        "root_zone_moisture": quality.effective_moisture,
+        "moisture_source": "sensor" if quality.observed_moisture is not None else "model",
         "calibration": calibration,
     }

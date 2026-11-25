@@ -11,6 +11,7 @@ def test_demo_is_offline_and_labelled():
     with httpx.Client(transport=httpx.MockTransport(no_network)) as client:
         weather = WeatherService(client).get()
     assert weather.data_label == "DEMO DATA"
+    assert weather.payload["current"]["temperature_2m"] == 25
     assert weather.forecast[2].effective_rain_mm == pytest.approx(1.6)
 
 
@@ -25,6 +26,7 @@ def test_live_cache_is_per_location_and_flags_stale_fallback():
     def provider(request):
         calls.append(request.url.params["latitude"])
         assert "et0_fao_evapotranspiration" in request.url.params["hourly"]
+        assert "temperature_2m" in request.url.params["current"]
         if now:
             return httpx.Response(503)
         return httpx.Response(200, json=payload)
@@ -33,10 +35,12 @@ def test_live_cache_is_per_location_and_flags_stale_fallback():
         service = WeatherService(client, clock=lambda: now)
         original = service.get(demo=False)
         assert original.forecast
+        assert original.fetched_at is not None
         assert service.get(demo=False) is original
         now = 3600
         stale = service.get(demo=False)
         assert stale.forecast == original.forecast
+        assert stale.fetched_at == original.fetched_at
         assert stale.stale
         assert "Stale data" in stale.warning
         missing = service.get(demo=False, latitude=33)

@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, timezone
 from math import isfinite
 from pathlib import Path
 from time import monotonic
@@ -17,6 +17,7 @@ URL = "https://api.open-meteo.com/v1/forecast"
 DAILY = ("et0_fao_evapotranspiration", "temperature_2m_max", "rain_sum", "showers_sum")
 HOURLY = ("temperature_2m", "relative_humidity_2m", "wind_speed_10m",
           "shortwave_radiation", "et0_fao_evapotranspiration", "rain", "showers")
+CURRENT = ("temperature_2m", "relative_humidity_2m", "wind_speed_10m", "precipitation")
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,8 @@ class Weather:
     data_label: str | None = None
     stale: bool = False
     warning: str | None = None
+    fetched_at: datetime | None = None
+    forecast_kind: str = "standard"
 
 
 def parse_forecast(payload: dict, source: str) -> Weather:
@@ -69,9 +72,10 @@ class WeatherService:
                 "latitude": latitude, "longitude": longitude, "timezone": "auto",
                 "forecast_days": CONFIG["forecast_days"],
                 "daily": ",".join(DAILY), "hourly": ",".join(HOURLY),
+                "current": ",".join(CURRENT),
             })
             response.raise_for_status()
-            weather = parse_forecast(response.json(), "live")
+            weather = replace(parse_forecast(response.json(), "live"), fetched_at=datetime.now(timezone.utc))
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
             if cached:
                 return replace(cached[1], stale=True, warning="Stale data: showing the last forecast.")
