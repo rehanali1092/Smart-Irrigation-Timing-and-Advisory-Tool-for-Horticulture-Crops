@@ -1,15 +1,17 @@
 from dataclasses import asdict
 from datetime import date, datetime, timezone
+from math import isfinite
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field as Input, field_validator
+from pydantic import BaseModel, ConfigDict, Field as Input, field_validator, model_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.advisory import CROPS, METHODS, SOILS
 from app.core.water_balance import daily_depletion, total_available_water
+from app.core.units import UNITS, litres_per_acre
 from app.ml.predictor import compare
 from app.models.db import Field, FieldEvent, Notification, RecoveryRequest, SimulationState, User
 from app.services.auth import (
@@ -102,7 +104,20 @@ class ReadingInput(BaseModel):
 
 class IrrigationInput(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
-    net_mm: float = Input(gt=0)
+    net_mm: float | None = Input(default=None, gt=0)
+    litres: float | None = Input(default=None, gt=0)
+    runtime_minutes: float | None = Input(default=None, gt=0)
+    applied_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_record(self):
+        if sum(value is not None for value in (self.net_mm, self.litres, self.runtime_minutes)) != 1:
+            raise ValueError("Enter exactly one irrigation measurement.")
+        if self.applied_at is not None:
+            if self.applied_at.utcoffset() is None:
+                raise ValueError("Irrigation time must include a time zone.")
+            self.applied_at = self.applied_at.astimezone(timezone.utc)
+        return self
 
 
 class LocationInput(BaseModel):
@@ -344,22 +359,49 @@ def ingest(body: ReadingInput, actor: Actor, database: Database):
 @router.post("/fields/{field_id}/irrigation", status_code=201)
 def irrigate(field_id: int, body: IrrigationInput, actor: Actor, database: Database):
     field = visible_field(database, actor, field_id)
-    fc, wp, depth = soil_parameters(field)
-    next_depletion = daily_depletion(field.depletion_mm, 0, 0, body.net_mm,
-                                     total_available_water(fc, wp, depth))
-    changed = database.execute(update(Field).where(
-        Field.id == field_id, Field.depletion_mm == field.depletion_mm,
-        Field.rain_delays_used == field.rain_delays_used,
-    ).values(depletion_mm=next_depletion, rain_delays_used=0))
-    if not changed.rowcount:
-        raise HTTPException(409, "Field changed during irrigation logging. Retry the request.")
     state = database.get(SimulationState, field_id)
     now = datetime.now(timezone.utc)
     if state and state.active:
         now = max(now, datetime.fromisoformat(state.active["timestamp"]))
+    applied_at = body.applied_at or now
+    last_event = database.scalar(events_for(field_id).where(FieldEvent.kind == "irrigation").limit(1))
+    latest_sample = database.scalar(events_for(field_id).where(FieldEvent.kind == "reading").limit(1))
+    if applied_at > now:
+        raise HTTPException(422, "Irrigation time cannot be in the future.")
+    if last_event and applied_at < datetime.fromisoformat(last_event.timestamp):
+        raise HTTPException(422, "Irrigation time cannot precede the last logged irrigation.")
+    advice = evaluate_field(database, field)
+    efficiency = METHODS[field.irrigation_method]["efficiency"]
+    litres_per_mm = litres_per_acre(1) * field.area_acres
+    actual_litres = body.litres
+    net_mm = body.net_mm
+    if body.runtime_minutes is not None:
+        actual_litres = body.runtime_minutes * UNITS["seconds_per_minute"] * field.pump_discharge_lps
+    if net_mm is None:
+        net_mm = actual_litres / litres_per_mm * efficiency
+    else:
+        actual_litres = net_mm / efficiency * litres_per_mm
+    if not isfinite(actual_litres) or not isfinite(net_mm):
+        raise HTTPException(422, "The calculated irrigation amount is too large.")
+    fc, wp, depth = soil_parameters(field)
+    # Readings after a backdated entry already describe the post-irrigation field.
+    affects_balance = latest_sample is None or applied_at >= datetime.fromisoformat(latest_sample.timestamp)
+    next_depletion = (daily_depletion(field.depletion_mm, 0, 0, net_mm, total_available_water(fc, wp, depth))
+                      if affects_balance else field.depletion_mm)
+    changed = database.execute(update(Field).where(
+        Field.id == field_id, Field.depletion_mm == field.depletion_mm,
+        Field.rain_delays_used == field.rain_delays_used,
+    ).values(depletion_mm=next_depletion, rain_delays_used=0 if affects_balance else field.rain_delays_used))
+    if not changed.rowcount:
+        raise HTTPException(409, "Field changed during irrigation logging. Retry the request.")
+    if state and state.active and affects_balance:
         state.active = {**state.active, "delay_active": False, "rain_missed": False}
-    add_event(database, field_id, "irrigation", now, body.model_dump())
-    return {"status": "recorded", "depletion_mm": next_depletion, "data_label": LABEL}
+    recommendation = advice["litres_per_acre"]
+    recorded = {"net_mm": net_mm, "applied_litres": actual_litres, "runtime_minutes": body.runtime_minutes,
+                "recommended_litres": recommendation * field.area_acres if recommendation is not None else None,
+                "recorded_by": actor.id, "affects_balance": affects_balance}
+    add_event(database, field_id, "irrigation", applied_at, recorded)
+    return {"status": "recorded", "depletion_mm": next_depletion, **recorded, "data_label": LABEL}
 
 
 @router.get("/fields/{field_id}/advisory")

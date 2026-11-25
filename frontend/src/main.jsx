@@ -12,6 +12,7 @@ import { BrandMark, Icon, WorkspaceFrame } from './app-shell.jsx'
 import orchardImage from './assets/citrus-orchard.webp'
 import { WeatherView } from './weather.jsx'
 import { OrchardSetup } from './orchard-setup.jsx'
+import { IrrigationRecord } from './irrigation-record.jsx'
 import './styles.css'
 
 const number = (value, digits = 1) => value == null ? 'Unavailable'
@@ -223,7 +224,7 @@ function Moisture({ events, advice, eventsError }) {
   </section>
 }
 
-function FieldDetail({ field, token, screen, onExpired, advisory, history }) {
+function FieldDetail({ field, token, screen, onExpired, advisory, history, onRecorded }) {
   const { data: advice, error } = advisory
   return <div className="field-content">
     {error && <p role="alert" className="error">{error}</p>}
@@ -231,7 +232,9 @@ function FieldDetail({ field, token, screen, onExpired, advisory, history }) {
     {advice && (screen === 'moisture'
       ? <><Moisture events={history.data} advice={advice} eventsError={history.error} />
         {advice.calibration && <Calibration result={advice.calibration} />}</>
-      : <><Advice advice={advice} /><ReportDownload field={field} token={token} onExpired={onExpired} /></>)}
+      : <><Advice advice={advice} /><IrrigationRecord key={field.id} field={field} advice={advice}
+        request={request} token={token} onExpired={onExpired} onRecorded={onRecorded} />
+        <ReportDownload field={field} token={token} onExpired={onExpired} /></>)}
   </div>
 }
 
@@ -320,7 +323,7 @@ function Workspace({ account, fields: initialFields, token, onExpired, onLogout,
           <span className="orchard-link">View advisory</span></button>)}
         </div></>}
       {showReadings && field &&
-        <FieldDetail field={field} token={token} screen={screen} onExpired={onExpired} advisory={advisory} history={history} />
+        <FieldDetail field={field} token={token} screen={screen} onExpired={onExpired} advisory={advisory} history={history} onRecorded={refresh} />
       }
       {screen === 'weather' && field && <WeatherView key={field.id} field={field} request={request}
         token={token} onExpired={onExpired} revision={reload} cadence={cadence} />}

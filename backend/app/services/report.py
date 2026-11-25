@@ -14,6 +14,7 @@ REPORT_ZONE = ZoneInfo("Asia/Karachi")
 COLUMNS = (
     "timestamp", "kind", "data_label", "moisture_15cm", "moisture_30cm",
     "soil_temp_c", "air_temp_c", "humidity_pct", "net_mm", "effective_mm",
+    "applied_litres", "recommended_litres", "runtime_minutes",
     "decision", "reason_en", "threshold", "water_mm", "litres_per_acre", "details",
 )
 

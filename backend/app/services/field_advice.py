@@ -62,7 +62,13 @@ def evaluate_field(database, field, *, current_check=False):
         ).limit(1)
     ) is not None
     reading = readings[0] if readings else None
-    if active.get("fault") == "stuck":
+    logged = database.scalar(events_for(field.id).where(
+        FieldEvent.kind == "irrigation", FieldEvent.payload["recorded_by"].as_integer().is_not(None),
+    ).limit(1))
+    awaiting_sample = bool(logged and (reading is None or logged.timestamp >= reading.timestamp.isoformat()))
+    if awaiting_sample:
+        quality = QualityResult(None, model, ("Awaiting a sensor reading after recorded irrigation; using water balance",))
+    elif active.get("fault") == "stuck":
         quality = QualityResult(None, model, ("Sensor reading is stuck; using water balance",))
     else:
         quality = check_reading(
@@ -99,6 +105,16 @@ def evaluate_field(database, field, *, current_check=False):
                                                    day.effective_rain_mm, 0, depth))
             state_predictions.append(moisture)
         predicted = tuple(state_predictions)
+    moisture_change = None
+    if logged and not awaiting_sample and quality.observed_moisture is not None:
+        before = database.scalar(events_for(field.id).where(
+            FieldEvent.kind == "reading", FieldEvent.timestamp <= logged.timestamp,
+        ).limit(1))
+        if before:
+            baseline = check_reading(reading_from(before), now=datetime.fromisoformat(logged.timestamp),
+                                     model_moisture=model).observed_moisture
+            if baseline is not None:
+                moisture_change = quality.observed_moisture - baseline
     return {
         **asdict(result),
         "predicted_moisture": predicted,
@@ -109,5 +125,12 @@ def evaluate_field(database, field, *, current_check=False):
         "last_reading_at": reading.timestamp if reading else None,
         "root_zone_moisture": quality.effective_moisture,
         "moisture_source": "sensor" if quality.observed_moisture is not None else "model",
+        "last_irrigation": {
+            "timestamp": logged.timestamp,
+            "applied_litres": logged.payload["applied_litres"],
+            "recommended_litres": logged.payload["recommended_litres"],
+            "moisture_change": moisture_change,
+            "response": "awaiting" if awaiting_sample else "available" if quality.observed_moisture is not None else "unavailable",
+        } if logged else None,
         "calibration": calibration,
     }

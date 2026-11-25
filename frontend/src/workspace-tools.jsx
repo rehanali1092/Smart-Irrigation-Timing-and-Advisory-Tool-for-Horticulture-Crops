@@ -40,7 +40,9 @@ function detail(event) {
   }
   if (event.kind === 'advisory') return [event.decision, event.reason_en, ...(event.alerts ?? [])].filter(Boolean).join(' · ')
   if (event.kind === 'rain') return `${event.effective_mm} mm effective rain`
-  if (event.kind === 'irrigation') return `${event.net_mm} mm net irrigation`
+  if (event.kind === 'irrigation') return event.applied_litres == null
+    ? `${event.net_mm} mm net irrigation`
+    : `${event.applied_litres.toFixed(1)} L applied · ${event.net_mm.toFixed(2)} mm net irrigation`
   return event.kind
 }
 

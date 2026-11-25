@@ -100,8 +100,13 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             assert advice["litres_per_acre"] > 0 and advice["pump_minutes"] > 0
             assert advice["data_label"] == "DEMO DATA"
             irrigation = await client.post(f"/fields/{field_id}/irrigation", headers=farmer,
-                                           json={"net_mm": 10})
+                                           json={"runtime_minutes": 2})
             assert irrigation.status_code == 201
+            assert irrigation.json()["applied_litres"] == 3000
+            assert irrigation.json()["recommended_litres"] == advice["litres_per_acre"]
+            after = (await client.get(f"/fields/{field_id}/advisory", headers=farmer)).json()
+            assert after["last_irrigation"]["response"] == "awaiting"
+            assert after["moisture_source"] == "model"
             assert (await client.post("/admin/reset-demo", headers=officer)).status_code == 403
             assert (await client.post("/admin/reset-demo", headers=admin)).status_code == 200
             accounts = (await client.get("/admin/overview", headers=admin)).json()["users"]

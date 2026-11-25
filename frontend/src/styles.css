@@ -192,6 +192,9 @@ td, th { padding: .5rem .6rem; border-bottom: 1px solid var(--border); white-spa
 .weather-source { display: grid; gap: .25rem; max-width: 21rem; }
 .orchard-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1.15rem; }
 .form-submit { justify-self: start; }
+.record-summary { display: grid; gap: .45rem; border-top: 1px solid var(--border); margin-top: 1rem; padding-block: .9rem; }
+.record-summary dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+.record-summary dd { font-weight: 700; }
 @media (max-width: 640px) { .orchard-form-grid { grid-template-columns: minmax(0, 1fr); } }
 .weather-conditions, .weather-forecast { display: grid; gap: .55rem; }
 .weather-conditions .section-top { flex-wrap: wrap; }
