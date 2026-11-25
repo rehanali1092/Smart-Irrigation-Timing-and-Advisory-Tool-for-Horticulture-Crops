@@ -8,6 +8,7 @@ from sqlalchemy import delete
 from app.config import load_config
 from app.core.advisory import CROPS, SOILS, DEFAULT_POLICY, ForecastDay
 from app.core.water_balance import total_available_water
+from app.ml.predictor import calibration_demo
 from app.models.db import FieldEvent, Notification, SimulationState
 from app.services.demo import LABEL, add_event
 from app.services.field_advice import evaluate_field, events_for, reading_from, soil_parameters
@@ -74,6 +75,8 @@ def run_event(database, field, actor, body):
         start = max(start, datetime.fromisoformat(previous["timestamp"]))
     interval = timedelta(days=1) if event == "advance_day" else timedelta(minutes=SIM_CONFIG["interval_minutes"])
     active = {"timestamp": (start + interval).isoformat(), "forecast": previous.get("forecast")}
+    if event not in ("soil_changes", "soil_preset", "orchard_age") and previous.get("calibration"):
+        active["calibration"] = previous["calibration"]
     if event not in TITLES and event != "irrigation":
         active["rain_missed"] = previous.get("rain_missed", False)
     fault = body.fault if event == "sensor_fault" else None
@@ -129,7 +132,15 @@ def run_event(database, field, actor, body):
     if event == "clogged":
         active["notice_alerts"] = ["Irrigation had little effect. Check emitters or pump."]
     if event == "soil_changes":
-        active["notice_alerts"] = ["The soil preset changed. Review the updated moisture trigger."]
+        calibration = calibration_demo(field.crop, field.orchard_age, field.soil_type)
+        if calibration:
+            active["calibration"] = calibration
+            active["notice_alerts"] = [
+                "Soil behaviour changed. The calibration updated the moisture trigger from "
+                f"{calibration['old_threshold']:.1%} to {calibration['new_threshold']:.1%}."
+            ]
+        else:
+            active["notice_alerts"] = ["The soil preset changed. The calibration threshold was retained."]
     state.active = active
     if irrigation:
         add_event(database, field.id, "irrigation", sim.timestamp, {
@@ -149,6 +160,12 @@ def run_event(database, field, actor, body):
 
     title, happened = story(event, body, field)
     result = response(title, happened, advice)
+    add_event(database, field.id, "advisory", sim.timestamp, {
+        "simulation": True, "decision": advice["decision"], "reason_en": advice["reason_en"],
+        "alerts": advice["alerts"], "threshold": advice["threshold"],
+        "water_mm": advice["water_mm"], "litres_per_acre": advice["litres_per_acre"],
+        "calibration": advice["calibration"],
+    })
     for user_id in {field.owner_id, actor.id}:
         database.add(Notification(
             user_id=user_id, field_id=field.id, timestamp=datetime.now(timezone.utc).isoformat(),
@@ -165,7 +182,8 @@ def story(event, body, field):
         "rain_missed": ("Rain did not come", "The expected rain did not reach the orchard."),
         "heat_wave": ("Heat wave", "Forecast temperature crossed the configured heat limit."),
         "clogged": ("Clogged emitter", "Simulated drip irrigation delivered very little water."),
-        "soil_changes": ("Soil changes", f"The simulated soil changed to {field.soil_type}."),
+        "soil_changes": ("Soil changes", f"The soil changed to {field.soil_type}. "
+                         "A simulated sequence of daily readings was checked for persistent prediction error."),
         "rain": ("Rain added", f"{body.amount_mm:g} mm of effective rain reached the soil."),
         "irrigation": ("Irrigation logged", f"{body.amount_mm:g} mm of net irrigation was logged."),
         "sensor_fault": ("Sensor fault", f"The simulator injected a {body.fault} fault."),

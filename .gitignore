@@ -22,3 +22,4 @@ coverage/
 *.log
 .DS_Store
 .directory
+ml/artifacts/

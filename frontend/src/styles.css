@@ -112,9 +112,18 @@ td, th { padding: .5rem .6rem; border-bottom: 1px solid var(--border); white-spa
 .notification-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; font-size: .9rem; color: var(--muted); }
 .notification button { flex-shrink: 0; }
 .unread { font-weight: 750; color: var(--green); }
+.calibration-grid, .report-form { display: grid; gap: 1rem; }
+.calibration-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 1rem; }
+.calibration-chart { padding: 1rem; }
+.calibration-row { display: grid; grid-template-columns: 3.5rem minmax(2rem, 1fr) minmax(4.5rem, auto); align-items: center; gap: .5rem; margin-top: .6rem; }
+.calibration-track { background: #e7ece8; border-radius: .3rem; overflow: hidden; }
+.calibration-track span { display: block; min-height: .7rem; background: #596f63; }
+.calibration-track span[data-period="After"] { background: #16664b; }
+.report-form { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; margin: .8rem 0; }
 @media (max-width: 720px) {
   .scenario-grid, .manual-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .notification { align-items: flex-start; flex-direction: column; }
+  .calibration-grid, .report-form { grid-template-columns: 1fr; }
 }
 @media (max-width: 360px) {
   .scenario-grid, .manual-grid { grid-template-columns: 1fr; }

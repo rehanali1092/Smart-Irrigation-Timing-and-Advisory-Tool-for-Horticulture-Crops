@@ -4,7 +4,8 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.core.advisory import CROPS, SOILS, ForecastDay, advise
-from app.core.water_balance import root_moisture
+from app.core.water_balance import crop_et, root_moisture
+from app.ml.calibration import SoilFit, predict_water_balance
 from app.models.db import FieldEvent, SimulationState
 from app.services.quality import QualityResult, Reading, check_reading
 from app.services.weather import WeatherService
@@ -66,6 +67,7 @@ def evaluate_field(database, field, *, current_check=False):
     if active.get("delay_active") and not current_check:
         # A refresh displays the same issued decision, while a new simulation event rechecks it.
         delays = max(0, delays - 1)
+    calibration = active.get("calibration")
     result = advise(
         crop=field.crop, age=field.orchard_age, soil=field.soil_type,
         method=field.irrigation_method, depletion_mm=field.depletion_mm,
@@ -73,12 +75,27 @@ def evaluate_field(database, field, *, current_check=False):
         forecast=forecast, measured_moisture=None, data_source="demo",
         weather_stale=outlook.stale, quality=quality, rain_delays_used=delays,
         rain_did_not_arrive=active.get("rain_missed", False),
+        adaptive_threshold=calibration["new_threshold"] if calibration else None,
     )
+    predicted = result.predicted_moisture
+    if calibration and forecast and not outlook.stale:
+        fit = SoilFit(calibration["field_capacity"], calibration["wilting_point"],
+                      calibration["drying_rate"])
+        kc = CROPS[field.crop]["ages"][field.orchard_age]["kc"]
+        moisture = quality.effective_moisture
+        state_predictions = []
+        for day in forecast:
+            moisture = float(predict_water_balance(fit, moisture, crop_et(day.et0_mm, kc),
+                                                   day.effective_rain_mm, 0, depth))
+            state_predictions.append(moisture)
+        predicted = tuple(state_predictions)
     return {
         **asdict(result),
+        "predicted_moisture": predicted,
         "alerts": [*result.alerts, *active.get("notice_alerts", [])],
         "reason_ur": None,
         "field_capacity": fc,
         "wilting_point": wp,
         "last_reading_at": reading.timestamp if reading else None,
+        "calibration": calibration,
     }

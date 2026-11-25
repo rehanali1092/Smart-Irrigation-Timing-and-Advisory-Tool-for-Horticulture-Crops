@@ -1,8 +1,8 @@
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field as Input, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -10,12 +10,14 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.advisory import CROPS, METHODS, SOILS
 from app.core.water_balance import daily_depletion, total_available_water
+from app.ml.predictor import compare
 from app.models.db import Field, Notification, SimulationState, User
 from app.services.auth import (
     Actor, Database, DUMMY_HASH, hash_password, issue_token, unauthorized, verify_password,
 )
 from app.services.demo import LABEL, add_event, seed_demo
 from app.services.field_advice import evaluate_field, events_for, soil_parameters, weather
+from app.services.report import make_report
 from app.services.scenarios import CONFIG as SCENARIOS, SimulationInput, run_event
 from app.services.weather import CONFIG as WEATHER_CONFIG
 
@@ -231,6 +233,24 @@ def irrigate(field_id: int, body: IrrigationInput, actor: Actor, database: Datab
 @router.get("/fields/{field_id}/advisory")
 def field_advisory(field_id: int, actor: Actor, database: Database):
     return evaluate_field(database, visible_field(database, actor, field_id))
+
+
+@router.get("/fields/{field_id}/compare")
+def compare_models(field_id: int, actor: Actor, database: Database):
+    field = visible_field(database, actor, field_id)
+    return compare(field.crop, field.orchard_age, field.soil_type)
+
+
+@router.get("/fields/{field_id}/report.csv")
+def download_report(field_id: int, actor: Actor, database: Database,
+                    start: date | None = Query(None, alias="from"),
+                    end: date | None = Query(None, alias="to")):
+    visible_field(database, actor, field_id)
+    if start and end and start > end:
+        raise HTTPException(422, "Start date must be on or before end date.")
+    return Response(make_report(database, field_id, actor.id, start, end),
+                    media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="orchard-{field_id}.csv"'})
 
 
 @router.get("/simulation/options")

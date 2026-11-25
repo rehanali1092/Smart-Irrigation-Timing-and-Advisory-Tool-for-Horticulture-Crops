@@ -5,6 +5,7 @@ import {
   Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { NotificationCenter, SimulationControls, useWorkspaceData } from './operations.jsx'
+import { Calibration, Comparison, ReportDownload } from './comparison.jsx'
 import './styles.css'
 
 const number = (value, digits = 1) => value == null ? 'Unavailable'
@@ -216,8 +217,9 @@ function FieldDetail({ field, token, screen, onExpired }) {
     {error && <p role="alert" className="error">{error}</p>}
     {!advice && !error && <p role="status">Loading orchard advice…</p>}
     {advice && (screen === 'moisture'
-      ? <Moisture events={events} advice={advice} eventsError={eventsError} />
-      : <Advice advice={advice} />)}
+      ? <><Moisture events={events} advice={advice} eventsError={eventsError} />
+        {advice.calibration && <Calibration result={advice.calibration} />}</>
+      : <><Advice advice={advice} /><ReportDownload field={field} token={token} onExpired={onExpired} /></>)}
   </div>
 }
 
@@ -233,10 +235,10 @@ function Workspace({ account, fields, token, onLogout, onExpired }) {
   const notifications = useWorkspaceData('/notifications', request, token, reload, onExpired)
   const unread = notifications.data?.filter(entry => !entry.read).length ?? 0
   const tabs = [...(team ? [['orchards', 'Orchards']] : []),
-    ['advisory', 'Advisory'], ['moisture', 'Soil moisture'],
+    ['advisory', 'Advisory'], ['moisture', 'Soil moisture'], ['compare', 'Compare models'],
     ...(team ? [['simulation', 'Simulation controls']] : []),
     ['notifications', unread ? `Notifications (${unread})` : 'Notifications']]
-  const fieldScreen = ['advisory', 'moisture', 'simulation'].includes(screen)
+  const fieldScreen = ['advisory', 'moisture', 'compare', 'simulation'].includes(screen)
   return <>
     <a className="skip" href="#main-content">Skip to content</a>
     <header className="topbar"><div className="shell topbar-inner"><Brand />
@@ -283,6 +285,8 @@ function Workspace({ account, fields, token, onLogout, onExpired }) {
           setUpdatedFields(previous => ({ ...previous, [field.id]: result.field }))
           refresh()
         }} />}
+      {screen === 'compare' && field && <Comparison key={field.id} field={field} token={token}
+        revision={reload} request={request} onExpired={onExpired} />}
       {screen === 'notifications' && <NotificationCenter notifications={notifications} token={token}
         request={request} onExpired={onExpired} onRead={refresh} timestamp={timestamp} />}
       {screen !== 'notifications' && fields.length === 0 && <p className="panel empty">No orchards are available for this account.</p>}

@@ -1,4 +1,6 @@
 import asyncio
+import csv
+import io
 from datetime import datetime, timezone
 
 import httpx
@@ -49,7 +51,7 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             assert len(own) == 2
             assert len(all_fields) == 4
             foreign = next(field["id"] for field in all_fields if field not in own)
-            for suffix in ("", "/history", "/advisory", "/weather"):
+            for suffix in ("", "/history", "/advisory", "/weather", "/compare", "/report.csv"):
                 assert (await client.get(f"/fields/{foreign}{suffix}", headers=farmer)).status_code == 404
             own_url = f"/fields/{own[0]['id']}"
             history = (await client.get(f"{own_url}/history", headers=farmer)).json()
@@ -113,6 +115,23 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             assert any("Missing sensor data" in alert for alert in fault["advice"]["alerts"])
             soil = await simulate("soil_changes")
             assert soil["field"]["soil_type"] != own[0]["soil_type"]
+            calibration = soil["advice"]["calibration"]
+            assert calibration["new_threshold"] > calibration["old_threshold"]
+            assert calibration["after_rmse"] < calibration["before_rmse"]
+            assert soil["advice"]["threshold"] == calibration["new_threshold"]
+            comparison = (await client.get(f"{own_url}/compare", headers=farmer)).json()
+            assert comparison["data_label"] == "DEMO DATA"
+            assert comparison["test_days"] == len(comparison["points"])
+            report = await client.get(f"{own_url}/report.csv", headers=farmer)
+            assert report.status_code == 200
+            assert report.headers["content-disposition"] == f'attachment; filename="orchard-{own[0]["id"]}.csv"'
+            rows = list(csv.DictReader(io.StringIO(report.content.decode("utf-8-sig"))))
+            assert {row["kind"] for row in rows} >= {"reading", "advisory", "irrigation", "notification"}
+            assert {row["data_label"] for row in rows} == {"DEMO DATA"}
+            filtered = await client.get(f"{own_url}/report.csv?from=2000-01-01&to=2000-01-01", headers=farmer)
+            assert len(filtered.content.decode("utf-8-sig").splitlines()) == 1
+            invalid = await client.get(f"{own_url}/report.csv?from=2026-11-25&to=2026-11-24", headers=farmer)
+            assert invalid.status_code == 422
             await simulate("rain", amount_mm=5)
             await simulate("irrigation", amount_mm=5)
             await simulate("soil_preset", preset="clay")

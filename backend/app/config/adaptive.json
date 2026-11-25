@@ -1,0 +1,22 @@
+{
+  "verify": true,
+  "demo_days": 96,
+  "training_fraction": 0.70,
+  "ridge_alpha": 1.0,
+  "residual_limit": 0.004,
+  "consecutive_days": 3,
+  "fc_offset": 0.018,
+  "wp_offset": 0.008,
+  "drying_multiplier": 1.65,
+  "drying_bounds": [0.4, 2.5],
+  "moisture_search_margin": 0.05,
+  "regularization": 0.01,
+  "rewet_every_days": 24,
+  "rain_every_days": 17,
+  "rain_mm": 4,
+  "et0_mm": [3, 7],
+  "air_temp_c": [26, 38],
+  "soil_temperature_offset": 3,
+  "humidity_pct": [36, 70],
+  "seed": 71
+}

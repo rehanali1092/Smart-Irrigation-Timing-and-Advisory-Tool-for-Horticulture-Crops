@@ -7,6 +7,7 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r backend/requirements.txt
 python -m pytest
+PYTHONPATH=backend python ml/train.py
 export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python backend/seed_demo.py
 python -m uvicorn app.main:app --app-dir backend
@@ -48,3 +49,10 @@ build. Signing out clears the local session token.
 
 See [the officer demo script](docs/demo-script.md) for the dashboard,
 simulation scenarios and notification walkthrough.
+
+The **Compare models** page uses a chronological holdout from simulated data.
+The Ridge artifact is trained manually with `PYTHONPATH=backend python ml/train.py`.
+Run `PYTHONPATH=backend python ml/evaluate.py` for RMSE and an SVG chart in
+`ml/artifacts/`. Model results are for the simulation only.
+Use **Download CSV report** on the Advisory screen to export the selected
+orchard's records. Report dates are inclusive in Asia/Karachi.
