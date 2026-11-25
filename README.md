@@ -1,6 +1,23 @@
 # Smart Irrigation Advisor
 
-A citrus irrigation advisory prototype. Use Python 3.11 for development.
+A citrus irrigation advisory prototype. Use Python 3.11 and Node 22.12 or newer.
+
+### Run the demo from one terminal
+
+From the repository root, run `npm run setup` once while you have internet
+access. It installs Python and frontend dependencies and trains the demo
+models. Before the visit, confirm the app starts on the laptop you will use.
+
+```sh
+npm run dev
+```
+
+Open the **Local** URL printed by Vite. The command seeds the demo database,
+starts both services, and picks another port if a default port is occupied.
+No virtual environment activation or manual secret is needed. Press Ctrl+C
+to stop both services. Once setup is complete, demo mode can run offline.
+
+### Manual development setup
 
 ```sh
 python -m venv .venv

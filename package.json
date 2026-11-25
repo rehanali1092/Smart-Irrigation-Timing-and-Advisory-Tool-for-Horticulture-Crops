@@ -1,0 +1,8 @@
+{
+  "name": "smart-irrigation-advisor",
+  "private": true,
+  "scripts": {
+    "setup": "node scripts/demo.mjs setup",
+    "dev": "node scripts/demo.mjs"
+  }
+}
