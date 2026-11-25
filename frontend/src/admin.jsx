@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useWorkspaceData } from './operations.jsx'
+import { Settings, Sidebar } from './workspace-tools.jsx'
 
-export function AdminWorkspace({ request, token, onExpired, email, timestamp }) {
+export function AdminWorkspace({ request, token, onExpired, account, onPasswordChanged, timestamp }) {
   const [section, setSection] = useState('accounts')
   const [revision, setRevision] = useState(0)
   const { data, error: loadError } = useWorkspaceData('/admin/overview', request, token, revision, onExpired)
@@ -35,15 +36,14 @@ export function AdminWorkspace({ request, token, onExpired, email, timestamp }) 
     if (await save('/admin/users', body, `Account created for ${body.email}.`)) form.reset()
   }
 
-  return <main className="shell workspace" id="main-content">
+  return <div className="shell workspace workspace-layout">
+    <Sidebar label="Administration" screen={section} tabs={[
+      ['accounts', 'User accounts'], ['demo', 'Demo data'], ['recovery', 'Password recovery'], ['settings', 'Settings'],
+    ]} onSelect={key => { setSection(key); setNotice(''); setError(''); setConfirmReset(false) }} />
+    <main className="workspace-body" id="main-content">
     <div className="workspace-heading"><div>
-      <p className="eyebrow">Administration</p><h1>System administration</h1><p className="muted">{email}</p>
+      <p className="eyebrow">Administration</p><h1>System administration</h1><p className="muted">{account.email}</p>
     </div></div>
-    <nav className="workspace-nav" aria-label="Administration">
-      {[['accounts', 'User accounts'], ['demo', 'Demo data']].map(([key, label]) =>
-        <button key={key} aria-current={section === key ? 'page' : undefined}
-          onClick={() => { setSection(key); setNotice(''); setError(''); setConfirmReset(false) }}>{label}</button>)}
-    </nav>
     {(error || loadError) && <p className="error" role="alert">{error || loadError}</p>}
     {notice && <p className="panel admin-feedback" role="status">{notice}</p>}
     {!data && !loadError && <p role="status">Loading administration data…</p>}
@@ -88,5 +88,22 @@ export function AdminWorkspace({ request, token, onExpired, email, timestamp }) 
         </div> : <button onClick={() => setConfirmReset(true)} disabled={busy}>Reset demo data</button>}
       </section>
     </div>}
-  </main>
+    {data && section === 'recovery' && <section className="panel">
+      <h2>Password recovery requests</h2>
+      <p className="operations-copy">Verify the requester’s identity in person before setting a temporary password. Share it directly and ask them to change it after signing in.</p>
+      {data.recovery_requests.length === 0 && <p>No pending requests.</p>}
+      {data.recovery_requests.map(entry => <form className="admin-form recovery-form" key={entry.id}
+        onSubmit={event => {
+          event.preventDefault()
+          const password = new FormData(event.currentTarget).get('password')
+          save(`/admin/recovery/${entry.id}`, { password }, `Password reset for ${entry.email}.`)
+        }}>
+        <p><strong>{entry.email}</strong> · {timestamp.format(new Date(entry.requested_at))}</p>
+        <label>Temporary password<input type="password" name="password" minLength={8} required autoComplete="new-password" /></label>
+        <button disabled={busy}>Set temporary password</button>
+      </form>)}
+    </section>}
+    {section === 'settings' && <Settings account={account} request={request} token={token}
+      onExpired={onExpired} onPasswordChanged={onPasswordChanged} />}
+  </main></div>
 }

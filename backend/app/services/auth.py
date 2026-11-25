@@ -1,4 +1,5 @@
 import os
+import hmac
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
@@ -49,9 +50,15 @@ def unauthorized():
 
 def issue_token(user: User) -> str:
     now = datetime.now(timezone.utc)
+    secret = secret_key()
     return jwt.encode({"sub": user.email, "iat": now,
+                       "credential": credential_version(user, secret),
                        "exp": now + timedelta(hours=SETTINGS["token_hours"])},
-                      secret_key(), algorithm=ALGORITHM)
+                      secret, algorithm=ALGORITHM)
+
+
+def credential_version(user: User, secret: str) -> str:
+    return hmac.digest(secret.encode(), user.password_hash.encode(), "sha256").hex()
 
 
 def current_user(database: Database, credentials: Annotated[
@@ -59,13 +66,15 @@ def current_user(database: Database, credentials: Annotated[
 ]) -> User:
     if credentials is None:
         raise unauthorized()
+    secret = secret_key()
     try:
-        claims = jwt.decode(credentials.credentials, secret_key(), algorithms=[ALGORITHM],
-                            options={"require": ["sub", "iat", "exp"]})
+        claims = jwt.decode(credentials.credentials, secret, algorithms=[ALGORITHM],
+                            options={"require": ["sub", "iat", "exp", "credential"]})
     except jwt.InvalidTokenError:
         raise unauthorized()
     user = database.scalar(select(User).where(User.email == claims["sub"]))
-    if user is None:
+    if (user is None or not isinstance(claims["credential"], str)
+            or not hmac.compare_digest(claims["credential"], credential_version(user, secret))):
         raise unauthorized()
     return user
 

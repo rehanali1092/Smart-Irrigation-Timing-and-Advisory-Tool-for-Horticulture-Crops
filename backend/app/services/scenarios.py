@@ -24,7 +24,7 @@ class SimulationInput(BaseModel):
     field_id: int
     event: Literal[
         "hot_dry", "rain_forecast", "rain_missed", "heat_wave", "clogged", "soil_changes",
-        "reset", "rain", "irrigation", "sensor_fault", "soil_preset", "orchard_age", "advance_day",
+        "reset", "rain", "irrigation", "sensor_fault", "soil_preset", "orchard_age", "advance_day", "sensor_tick",
     ]
     amount_mm: float = Input(default=CONFIG["manual_water_mm"], gt=0)
     fault: Literal["stuck", "spike", "dropout"] = "spike"
@@ -79,6 +79,8 @@ def run_event(database, field, actor, body):
         active["calibration"] = previous["calibration"]
     if event not in TITLES and event != "irrigation":
         active["rain_missed"] = previous.get("rain_missed", False)
+    if event == "sensor_tick" and previous.get("delay_active"):
+        active["delay_active"] = True
     fault = body.fault if event == "sensor_fault" else None
     effective_rain = body.amount_mm if event == "rain" else 0
     irrigation = body.amount_mm if event in ("irrigation", "clogged") else 0
@@ -153,7 +155,7 @@ def run_event(database, field, actor, body):
         payload.pop("timestamp")
         add_event(database, field.id, "reading", sim.timestamp, {**payload, "simulation": True})
     database.flush()
-    advice = evaluate_field(database, field, current_check=True)
+    advice = evaluate_field(database, field, current_check=event != "sensor_tick")
     if advice["rain_delays_used"] > field.rain_delays_used:
         field.rain_delays_used = advice["rain_delays_used"]
         state.active = {**active, "delay_active": True}
@@ -166,7 +168,8 @@ def run_event(database, field, actor, body):
         "water_mm": advice["water_mm"], "litres_per_acre": advice["litres_per_acre"],
         "calibration": advice["calibration"],
     })
-    for user_id in {field.owner_id, actor.id}:
+    recipients = set() if event == "sensor_tick" else {field.owner_id, actor.id}
+    for user_id in recipients:
         database.add(Notification(
             user_id=user_id, field_id=field.id, timestamp=datetime.now(timezone.utc).isoformat(),
             title=f"{field.name}: {title}", message=result["reaction"],
@@ -190,6 +193,7 @@ def story(event, body, field):
         "soil_preset": ("Soil preset changed", f"The simulated soil changed to {field.soil_type}."),
         "orchard_age": ("Orchard age changed", f"The orchard age group is now {body.age}."),
         "advance_day": ("One day advanced", "The water balance advanced one day."),
+        "sensor_tick": ("Sensor sample recorded", "The simulator wrote a new set of sensor values."),
     }
     return stories[event]
 

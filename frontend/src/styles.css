@@ -57,6 +57,29 @@ label { display: grid; gap: .35rem; font-weight: 650; }
 .account button:hover { background: #245848; }
 .prototype { background: #e5eddb; color: #345030; font-size: .86rem; font-weight: 750; letter-spacing: .055em; padding: .55rem 0; }
 .workspace { padding-block: 2.4rem 4rem; }
+.workspace-layout { display: grid; grid-template-columns: 205px minmax(0, 1fr); gap: clamp(1.15rem, 3vw, 2.6rem); align-items: start; }
+.workspace-body { min-width: 0; }
+.sidebar { position: sticky; top: 1rem; background: white; border: 1px solid var(--border); border-radius: .75rem; padding: .65rem; }
+.sidebar-links { display: grid; gap: .25rem; }
+.sidebar-links p { padding: .45rem .6rem; }
+.sidebar-links button { text-align: left; background: transparent; border-color: transparent; padding-inline: .65rem; }
+.sidebar-links button:hover { background: #eef4ed; }
+.sidebar-links button[aria-current] { color: white; background: var(--green); }
+.mobile-menu { display: none; }
+.activity-filter { max-width: 16rem; margin-block: 1rem; }
+.activity-feed { padding: 0; margin: .6rem 0 0; list-style: none; }
+.activity-feed li { padding: .8rem 0; border-top: 1px solid var(--border); }
+.activity-feed li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
+.activity-feed time, .activity-feed p { color: var(--muted); }
+.stream-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin: .7rem 0; }
+.recovery-form { border-top: 1px solid var(--border); padding-top: .8rem; }
+@media (max-width: 850px) {
+  .workspace-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .sidebar { position: static; }
+  .mobile-menu { display: flex; width: 100%; justify-content: space-between; border-color: transparent; }
+  .sidebar-links { display: none; }
+  .sidebar-links.is-open { display: grid; }
+}
 .workspace-heading { display: flex; align-items: end; justify-content: space-between; gap: 1.5rem; margin-bottom: 1.4rem; }
 .workspace-heading h1 { margin-top: .25rem; }
 .selector { display: grid; gap: .35rem; min-width: min(17rem, 100%); }

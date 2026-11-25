@@ -164,5 +164,29 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             assert (await client.post(f"/notifications/{alert_id}/read", headers=officer)).status_code == 404
             assert (await client.post(f"/notifications/{alert_id}/read", headers=farmer)).json()["read"]
             assert (await client.get("/notifications", headers=farmer)).json()[0]["read"]
+            await simulate("sensor_tick")
+            recent = (await client.get(f"{own_url}/history?limit=2", headers=farmer)).json()
+            assert len(recent) == 2
+            assert {item["kind"] for item in recent} == {"reading", "advisory"}
+            assert (await client.get("/notifications", headers=farmer)).json() == [
+                {**note, "read": True} if note["id"] == alert_id else note for note in notes
+            ]
+
+            for email in ("farmer@demo.pk", "missing@example.com"):
+                result = await client.post("/auth/recovery", json={"email": email})
+                assert result.json() == {"status": "received"}
+            recovery = (await client.get("/admin/overview", headers=admin)).json()["recovery_requests"]
+            assert len(recovery) == 1
+            reset_path = f"/admin/recovery/{recovery[0]['id']}"
+            replacement = {"password": "DemoNew@1234"}
+            assert (await client.post(reset_path, headers=officer, json=replacement)).status_code == 403
+            assert (await client.post(reset_path, headers=admin, json=replacement)).status_code == 200
+            assert (await client.get("/auth/me", headers=farmer)).status_code == 401
+            assert (await client.post(reset_path, headers=admin, json=replacement)).status_code == 404
+            changed = await client.post("/auth/password", headers=officer, json={
+                "current_password": PASSWORD, "password": "OfficerNew@1234",
+            })
+            assert changed.status_code == 200
+            assert (await client.get("/auth/me", headers=officer)).status_code == 401
 
     asyncio.run(exercise())

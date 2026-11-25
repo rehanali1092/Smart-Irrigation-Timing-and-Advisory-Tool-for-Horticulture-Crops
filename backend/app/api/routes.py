@@ -4,14 +4,14 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field as Input, field_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.advisory import CROPS, METHODS, SOILS
 from app.core.water_balance import daily_depletion, total_available_water
 from app.ml.predictor import compare
-from app.models.db import Field, FieldEvent, Notification, SimulationState, User
+from app.models.db import Field, FieldEvent, Notification, RecoveryRequest, SimulationState, User
 from app.services.auth import (
     Actor, Database, DUMMY_HASH, hash_password, issue_token, unauthorized, verify_password,
 )
@@ -27,6 +27,25 @@ router = APIRouter()
 class Login(BaseModel):
     email: str
     password: str
+
+
+class PasswordInput(BaseModel):
+    password: str
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value):
+        if not 8 <= len(value.encode()) <= 72:
+            raise ValueError("Password must be 8 to 72 UTF-8 bytes")
+        return value
+
+
+class PasswordChange(PasswordInput):
+    current_password: str
+
+
+class RecoveryInput(BaseModel):
+    email: str = Input(min_length=1, max_length=254)
 
 
 class UserInput(Login):
@@ -116,6 +135,43 @@ def me(actor: Actor):
     return {"id": actor.id, "email": actor.email, "role": actor.role}
 
 
+@router.post("/auth/recovery")
+def request_recovery(body: RecoveryInput, database: Database):
+    user = database.scalar(select(User).where(User.email == body.email.strip().lower()))
+    if user and user.role != "admin" and not database.get(RecoveryRequest, user.id):
+        try:
+            with database.begin_nested():
+                database.add(RecoveryRequest(user_id=user.id, requested_at=datetime.now(timezone.utc).isoformat()))
+                database.flush()
+        except IntegrityError:
+            pass
+    return {"status": "received"}
+
+
+@router.post("/auth/password")
+def change_password(body: PasswordChange, actor: Actor, database: Database):
+    if not verify_password(body.current_password, actor.password_hash):
+        raise HTTPException(400, "Current password is incorrect")
+    replace_password(database, actor, body.password)
+    return {"status": "updated"}
+
+
+def replace_password(database, user, password):
+    user.password_hash = hash_password(password)
+    database.execute(delete(RecoveryRequest).where(RecoveryRequest.user_id == user.id))
+
+
+@router.post("/admin/recovery/{user_id}")
+def recover_password(user_id: int, body: PasswordInput, actor: Actor, database: Database):
+    if actor.role != "admin":
+        raise HTTPException(403, "Admin access required")
+    user = database.get(User, user_id)
+    if user is None or user.role == "admin" or not database.get(RecoveryRequest, user_id):
+        raise HTTPException(404, "Recovery request not found")
+    replace_password(database, user, body.password)
+    return {"status": "updated"}
+
+
 @router.post("/admin/users", status_code=201)
 def create_user(body: UserInput, actor: Actor, database: Database):
     if actor.role != "admin":
@@ -134,12 +190,16 @@ def admin_overview(actor: Actor, database: Database):
     if actor.role != "admin":
         raise HTTPException(403, "Admin access required")
     users = database.execute(select(User.id, User.email, User.role).order_by(User.email)).all()
+    requests = database.execute(select(User.id, User.email, RecoveryRequest.requested_at)
+                                .join(RecoveryRequest).order_by(RecoveryRequest.requested_at.desc())).all()
     reading_count, latest_reading = database.execute(
         select(func.count(FieldEvent.id), func.max(FieldEvent.timestamp))
         .where(FieldEvent.kind == "reading")
     ).one()
     return {
         "users": [{"id": user.id, "email": user.email, "role": user.role} for user in users],
+        "recovery_requests": [{"id": row.id, "email": row.email, "requested_at": row.requested_at}
+                              for row in requests],
         "orchard_count": database.scalar(select(func.count(Field.id))),
         "reading_count": reading_count,
         "last_reading_at": latest_reading,
@@ -213,10 +273,14 @@ def field_weather(field_id: int, actor: Actor, database: Database):
 
 
 @router.get("/fields/{field_id}/history")
-def history(field_id: int, actor: Actor, database: Database):
+def history(field_id: int, actor: Actor, database: Database,
+            limit: int | None = Query(None, ge=1, le=250)):
     visible_field(database, actor, field_id)
+    query = events_for(field_id)
+    if limit is not None:
+        query = query.limit(limit)
     return [{"id": event.id, "kind": event.kind, "timestamp": event.timestamp, **event.payload}
-            for event in database.scalars(events_for(field_id))]
+            for event in database.scalars(query)]
 
 
 @router.post("/sensors/readings", status_code=201)

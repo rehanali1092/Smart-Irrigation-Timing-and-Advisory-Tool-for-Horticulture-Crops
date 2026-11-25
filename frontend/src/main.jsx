@@ -7,6 +7,7 @@ import {
 import { NotificationCenter, SimulationControls, useWorkspaceData } from './operations.jsx'
 import { Calibration, Comparison, ReportDownload } from './comparison.jsx'
 import { AdminWorkspace } from './admin.jsx'
+import { Activity, Settings, Sidebar, useSensorStream } from './workspace-tools.jsx'
 import './styles.css'
 
 const number = (value, digits = 1) => value == null ? 'Unavailable'
@@ -45,15 +46,22 @@ function Brand() {
     Smart Irrigation Advisor</span>
 }
 
-function Login({ onLogin, expired }) {
+function Login({ onLogin, expired, passwordChanged }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [recover, setRecover] = useState(false)
+  const [requested, setRequested] = useState(false)
   async function submit(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     setBusy(true)
     setError('')
     try {
+      if (recover) {
+        await request('/auth/recovery', { body: { email: form.get('email') } })
+        setRequested(true)
+        return
+      }
       const { access_token: token } = await request('/auth/login', {
         body: { email: form.get('email'), password: form.get('password') },
       })
@@ -75,12 +83,18 @@ function Login({ onLogin, expired }) {
     </aside>
     <section className="login-form">
       <form onSubmit={submit}>
-        <h2>Sign in</h2>
+        <h2>{recover ? 'Forgot password' : 'Sign in'}</h2>
         {expired && <p role="status">Your session expired. Sign in to continue.</p>}
+        {passwordChanged && !recover && <p role="status">Password updated. Sign in again.</p>}
+        {recover && <p>Submit your email and contact the demo administrator to verify your identity.</p>}
+        {requested && recover && <p role="status">Request received. Contact the administrator for the next step.</p>}
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
-        <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+        {!recover && <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button className="primary" disabled={busy}>{busy ? 'Please wait…' : recover ? 'Request password reset' : 'Sign in'}</button>
+        <button type="button" disabled={busy} onClick={() => {
+          setRecover(value => !value); setError(''); setRequested(false)
+        }}>{recover ? 'Back to sign in' : 'Forgot password?'}</button>
       </form>
     </section>
   </main>
@@ -194,7 +208,7 @@ function Moisture({ events, advice, eventsError }) {
   </section>
 }
 
-function FieldDetail({ field, token, screen, onExpired }) {
+function FieldDetail({ field, token, screen, onExpired, revision }) {
   const [advice, setAdvice] = useState(null)
   const [events, setEvents] = useState(null)
   const [error, setError] = useState('')
@@ -207,13 +221,13 @@ function FieldDetail({ field, token, screen, onExpired }) {
       if (failure.status === 401) onExpired()
       else setError(failure.message)
     })
-    request(`/fields/${field.id}/history`, options).then(setEvents).catch(failure => {
+    request(`/fields/${field.id}/history?limit=100`, options).then(setEvents).catch(failure => {
       if (controller.signal.aborted) return
       if (failure.status === 401) onExpired()
       else setEventsError(failure.message)
     })
     return () => controller.abort()
-  }, [field.id, token, onExpired])
+  }, [field.id, token, onExpired, revision])
   return <div className="field-content">
     {error && <p role="alert" className="error">{error}</p>}
     {!advice && !error && <p role="status">Loading orchard advice…</p>}
@@ -235,26 +249,37 @@ function WorkspaceFrame({ account, onLogout, children }) {
   </>
 }
 
-function Workspace({ account, fields, token, onExpired }) {
+function Workspace({ account, fields, token, onExpired, onPasswordChanged }) {
   const team = account.role !== 'farmer'
   const [screen, setScreen] = useState(team ? 'orchards' : 'advisory')
   const [selected, setSelected] = useState(fields[0]?.id)
   const [updatedFields, setUpdatedFields] = useState({})
   const field = updatedFields[selected] ?? fields.find(item => item.id === selected)
   const [reload, setReload] = useState(0)
-  const refresh = () => setReload(value => value + 1)
+  const refresh = useCallback(() => setReload(value => value + 1), [])
+  const [cadence, setCadence] = useState(() => {
+    const stored = Number(localStorage.getItem('irrigation-refresh-seconds'))
+    return [3, 5, 10].includes(stored) ? stored : 5
+  })
+  function updateCadence(value) {
+    localStorage.setItem('irrigation-refresh-seconds', String(value))
+    setCadence(value)
+  }
+  const stream = useSensorStream({ request, token, onExpired, onSample: refresh, cadence })
   const dashboard = useWorkspaceData(team ? '/dashboard' : null, request, token, reload, onExpired)
   const notifications = useWorkspaceData('/notifications', request, token, reload, onExpired)
   const unread = notifications.data?.filter(entry => !entry.read).length ?? 0
   const tabs = [...(team ? [['orchards', 'Orchards']] : []),
-    ['advisory', 'Advisory'], ['moisture', 'Soil moisture'], ['compare', 'Compare models'],
+    ['advisory', 'Advisory'], ['moisture', 'Soil moisture'], ['activity', 'Activity log'], ['compare', 'Compare models'],
     ...(team ? [['simulation', 'Simulation controls']] : []),
-    ['notifications', unread ? `Notifications (${unread})` : 'Notifications']]
-  const fieldScreen = ['advisory', 'moisture', 'compare', 'simulation'].includes(screen)
-  return <main className="shell workspace" id="main-content">
+    ['notifications', unread ? `Notifications (${unread})` : 'Notifications'], ['settings', 'Settings']]
+  const fieldScreen = ['advisory', 'moisture', 'compare', 'simulation', 'activity'].includes(screen)
+  return <div className="shell workspace workspace-layout">
+      <Sidebar label="Workspace" tabs={tabs} screen={screen} onSelect={setScreen} />
+      <main className="workspace-body" id="main-content">
       <div className="workspace-heading">
         <div><p className="eyebrow">{team ? `${titleCase(account.role)} workspace` : 'Farmer workspace'}</p>
-          <h1>{screen === 'orchards' ? 'Orchard overview'
+          <h1>{screen === 'settings' ? 'Settings' : screen === 'activity' ? 'Orchard activity' : screen === 'orchards' ? 'Orchard overview'
             : screen === 'notifications' ? 'Notifications'
               : screen === 'simulation' ? 'Simulation controls' : field?.name ?? 'Your orchards'}</h1></div>
         {fieldScreen && fields.length > 0 && <div className="selector">
@@ -263,10 +288,9 @@ function Workspace({ account, fields, token, onExpired }) {
             {fields.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></div>}
       </div>
-      <nav aria-label="Workspace" className="workspace-nav">
-        {tabs.map(([key, label]) => <button key={key} onClick={() => setScreen(key)}
-          aria-current={screen === key ? 'page' : undefined}>{label}</button>)}
-      </nav>
+      {stream.active !== null && screen !== 'activity' && <div className="panel stream-actions">
+        <span role="status">Sensor simulation running</span><button onClick={stream.stop}>Stop sensor simulation</button>
+      </div>}
       {screen === 'orchards' && <>
         <p className="operations-copy muted">Orchard statuses use simulated sensor readings and demo weather.</p>
         {dashboard.error && <p className="error" role="alert">{dashboard.error}</p>}
@@ -285,7 +309,7 @@ function Workspace({ account, fields, token, onExpired }) {
       {['advisory', 'moisture'].includes(screen) && field && <>
         <div className="field-meta"><p>{titleCase(field.crop)} · {titleCase(field.orchard_age)} · {titleCase(field.soil_type)} · {titleCase(field.irrigation_method)}</p>
           <button onClick={refresh}>Refresh</button></div>
-        <FieldDetail key={`${field.id}-${reload}`} field={field} token={token} screen={screen} onExpired={onExpired} />
+        <FieldDetail key={field.id} revision={reload} field={field} token={token} screen={screen} onExpired={onExpired} />
       </>}
       {screen === 'simulation' && field && <SimulationControls key={field.id} field={field} token={token}
         request={request} onExpired={onExpired} onResult={result => {
@@ -294,16 +318,21 @@ function Workspace({ account, fields, token, onExpired }) {
         }} />}
       {screen === 'compare' && field && <Comparison key={field.id} field={field} token={token}
         revision={reload} request={request} onExpired={onExpired} />}
+      {screen === 'activity' && field && <Activity key={field.id} field={field} token={token} request={request}
+        revision={reload} onExpired={onExpired} stream={stream} officer={team} cadence={cadence} />}
+      {screen === 'settings' && <Settings account={account} request={request} token={token} onExpired={onExpired}
+        onPasswordChanged={onPasswordChanged} cadence={cadence} setCadence={updateCadence} />}
       {screen === 'notifications' && <NotificationCenter notifications={notifications} token={token}
         request={request} onExpired={onExpired} onRead={refresh} timestamp={timestamp} />}
-      {screen !== 'notifications' && fields.length === 0 && <p className="panel empty">No orchards are available for this account.</p>}
-    </main>
+      {fieldScreen && fields.length === 0 && <p className="panel empty">No orchards are available for this account.</p>}
+    </main></div>
 }
 
 function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('irrigation-token'))
   const [session, setSession] = useState(null)
   const [expired, setExpired] = useState(false)
+  const [passwordChanged, setPasswordChanged] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const signOut = useCallback((timedOut = false) => {
@@ -312,8 +341,13 @@ function App() {
     setError('')
     setToken(null)
     setExpired(timedOut)
+    setPasswordChanged(false)
   }, [])
   const expire = useCallback(() => signOut(true), [signOut])
+  const afterPasswordChange = useCallback(() => {
+    signOut()
+    setPasswordChanged(true)
+  }, [signOut])
   useEffect(() => {
     if (!token) return
     const controller = new AbortController()
@@ -330,7 +364,7 @@ function App() {
       })
     return () => controller.abort()
   }, [token, attempt, signOut])
-  if (!token) return <Login expired={expired} onLogin={next => {
+  if (!token) return <Login expired={expired} passwordChanged={passwordChanged} onLogin={next => {
     sessionStorage.setItem('irrigation-token', next)
     setToken(next)
   }} />
@@ -341,8 +375,8 @@ function App() {
   return <WorkspaceFrame account={session.account} onLogout={() => signOut()}>
     {session.account.role === 'admin'
       ? <AdminWorkspace request={request} token={token} onExpired={expire}
-        email={session.account.email} timestamp={timestamp} />
-      : <Workspace {...session} token={token} onExpired={expire} />}
+        account={session.account} onPasswordChanged={afterPasswordChange} timestamp={timestamp} />
+      : <Workspace {...session} token={token} onExpired={expire} onPasswordChanged={afterPasswordChange} />}
   </WorkspaceFrame>
 }
 

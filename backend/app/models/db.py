@@ -66,6 +66,12 @@ class Notification(Base):
     read: Mapped[bool] = mapped_column(default=False)
 
 
+class RecoveryRequest(Base):
+    __tablename__ = "recovery_requests"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    requested_at: Mapped[str]
+
+
 DEFAULT_DB = Path(__file__).resolve().parents[2] / "irrigation.db"
 
 

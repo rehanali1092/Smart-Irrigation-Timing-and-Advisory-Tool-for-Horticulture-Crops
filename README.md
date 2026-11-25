@@ -54,6 +54,15 @@ as `Authorization: Bearer <token>`. The admin can create accounts via
 In the app, admins land in **System administration** to create accounts,
 review the simulated data inventory and restore the four seeded orchards.
 Officers land in **Orchard overview** to review alerts and run scenarios.
+Use **Activity log** to see timestamped samples, recommendations and water events.
+Officers can start a timed simulation for a selected orchard. It advances the
+simulated clock on each sample, writes records to the database and stops when
+the workspace closes. Farmers can follow the log for their own orchards.
+
+**Settings** includes password change and a device-local refresh interval.
+**Forgot password?** sends a recovery request to the demo admin for a farmer
+or officer account. The admin verifies identity offline and sets a temporary
+password. No email is sent. Password updates invalidate existing access tokens.
 
 In a second terminal, start the frontend with Node 22.12 or newer:
 
