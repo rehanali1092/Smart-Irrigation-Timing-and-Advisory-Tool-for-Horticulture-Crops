@@ -4,14 +4,14 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field as Input, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.advisory import CROPS, METHODS, SOILS
 from app.core.water_balance import daily_depletion, total_available_water
 from app.ml.predictor import compare
-from app.models.db import Field, Notification, SimulationState, User
+from app.models.db import Field, FieldEvent, Notification, SimulationState, User
 from app.services.auth import (
     Actor, Database, DUMMY_HASH, hash_password, issue_token, unauthorized, verify_password,
 )
@@ -127,6 +127,24 @@ def create_user(body: UserInput, actor: Actor, database: Database):
     except IntegrityError:
         raise HTTPException(409, "Email is already registered")
     return {"id": user.id, "email": user.email, "role": user.role}
+
+
+@router.get("/admin/overview")
+def admin_overview(actor: Actor, database: Database):
+    if actor.role != "admin":
+        raise HTTPException(403, "Admin access required")
+    users = database.execute(select(User.id, User.email, User.role).order_by(User.email)).all()
+    reading_count, latest_reading = database.execute(
+        select(func.count(FieldEvent.id), func.max(FieldEvent.timestamp))
+        .where(FieldEvent.kind == "reading")
+    ).one()
+    return {
+        "users": [{"id": user.id, "email": user.email, "role": user.role} for user in users],
+        "orchard_count": database.scalar(select(func.count(Field.id))),
+        "reading_count": reading_count,
+        "last_reading_at": latest_reading,
+        "data_label": LABEL,
+    }
 
 
 @router.get("/fields")

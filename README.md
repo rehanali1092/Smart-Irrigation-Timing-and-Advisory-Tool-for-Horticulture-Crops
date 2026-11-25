@@ -51,6 +51,9 @@ Demo-only accounts (all use `Demo@1234`):
 `POST /auth/login` accepts a JSON email and password. Use the returned token
 as `Authorization: Bearer <token>`. The admin can create accounts via
 `POST /admin/users` and restore seeded orchards via `POST /admin/reset-demo`.
+In the app, admins land in **System administration** to create accounts,
+review the simulated data inventory and restore the four seeded orchards.
+Officers land in **Orchard overview** to review alerts and run scenarios.
 
 In a second terminal, start the frontend with Node 22.12 or newer:
 

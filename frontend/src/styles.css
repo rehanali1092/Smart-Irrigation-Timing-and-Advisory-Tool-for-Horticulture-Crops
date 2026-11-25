@@ -112,6 +112,16 @@ td, th { padding: .5rem .6rem; border-bottom: 1px solid var(--border); white-spa
 .notification-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; font-size: .9rem; color: var(--muted); }
 .notification button { flex-shrink: 0; }
 .unread { font-weight: 750; color: var(--green); }
+.admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.admin-form { display: grid; gap: .85rem; margin-top: 1rem; }
+.user-directory { list-style: none; padding: 0; margin: 0; }
+.user-directory li { display: flex; align-items: center; justify-content: space-between; gap: .7rem; padding: .65rem 0; border-bottom: 1px solid var(--border); }
+.user-directory li > span:first-child { overflow-wrap: anywhere; }
+.user-directory .field-status { text-transform: capitalize; }
+.admin-feedback { margin-bottom: 1rem; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.danger { background: #8c3228; color: white; border-color: #8c3228; }
+.danger:hover { background: #69251d; color: white; }
 .calibration-grid, .report-form { display: grid; gap: 1rem; }
 .calibration-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 1rem; }
 .calibration-chart { padding: 1rem; }
@@ -123,7 +133,7 @@ td, th { padding: .5rem .6rem; border-bottom: 1px solid var(--border); white-spa
 @media (max-width: 720px) {
   .scenario-grid, .manual-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .notification { align-items: flex-start; flex-direction: column; }
-  .calibration-grid, .report-form { grid-template-columns: 1fr; }
+  .calibration-grid, .report-form, .admin-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 360px) {
   .scenario-grid, .manual-grid { grid-template-columns: 1fr; }

@@ -40,6 +40,19 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             farmer = await login("farmer@demo.pk")
             officer = await login("officer@demo.pk")
             admin = await login("admin@demo.pk")
+            for unauthorized_role in (farmer, officer):
+                assert (await client.get("/admin/overview", headers=unauthorized_role)).status_code == 403
+            overview = (await client.get("/admin/overview", headers=admin)).json()
+            assert overview["data_label"] == "DEMO DATA"
+            assert overview["orchard_count"] == 4
+            assert overview["reading_count"] == 120
+            assert overview["last_reading_at"]
+            assert len(overview["users"]) == 4
+            assert all(set(user) == {"id", "email", "role"} for user in overview["users"])
+            new_user = await client.post("/admin/users", headers=admin, json={
+                "email": "new-farmer@demo.pk", "password": PASSWORD, "role": "farmer",
+            })
+            assert new_user.status_code == 201
             assert (await client.get("/auth/me", headers=farmer)).json()["role"] == "farmer"
             forged = jwt.encode({"sub": "admin@demo.pk", "iat": 1, "exp": 9999999999},
                                 "wrong-test-key-longer-than-thirty-two-bytes", algorithm="HS256")
@@ -78,6 +91,8 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             assert irrigation.status_code == 201
             assert (await client.post("/admin/reset-demo", headers=officer)).status_code == 403
             assert (await client.post("/admin/reset-demo", headers=admin)).status_code == 200
+            accounts = (await client.get("/admin/overview", headers=admin)).json()["users"]
+            assert any(account["email"] == "new-farmer@demo.pk" for account in accounts)
             assert (await client.get(f"/fields/{field_id}", headers=farmer)).status_code == 200
             assert (await client.get("/dashboard", headers=farmer)).status_code == 403
             dashboard = (await client.get("/dashboard", headers=officer)).json()

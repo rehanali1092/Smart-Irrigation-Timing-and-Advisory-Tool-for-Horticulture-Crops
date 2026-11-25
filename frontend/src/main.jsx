@@ -6,6 +6,7 @@ import {
 } from 'recharts'
 import { NotificationCenter, SimulationControls, useWorkspaceData } from './operations.jsx'
 import { Calibration, Comparison, ReportDownload } from './comparison.jsx'
+import { AdminWorkspace } from './admin.jsx'
 import './styles.css'
 
 const number = (value, digits = 1) => value == null ? 'Unavailable'
@@ -223,7 +224,18 @@ function FieldDetail({ field, token, screen, onExpired }) {
   </div>
 }
 
-function Workspace({ account, fields, token, onLogout, onExpired }) {
+function WorkspaceFrame({ account, onLogout, children }) {
+  return <>
+    <a className="skip" href="#main-content">Skip to content</a>
+    <header className="topbar"><div className="shell topbar-inner"><Brand />
+      <div className="account"><span>{titleCase(account.role)}</span><button onClick={onLogout}>Sign out</button></div>
+    </div></header>
+    <div className="prototype"><div className="shell">PROTOTYPE - SIMULATED DATA</div></div>
+    {children}
+  </>
+}
+
+function Workspace({ account, fields, token, onExpired }) {
   const team = account.role !== 'farmer'
   const [screen, setScreen] = useState(team ? 'orchards' : 'advisory')
   const [selected, setSelected] = useState(fields[0]?.id)
@@ -239,13 +251,7 @@ function Workspace({ account, fields, token, onLogout, onExpired }) {
     ...(team ? [['simulation', 'Simulation controls']] : []),
     ['notifications', unread ? `Notifications (${unread})` : 'Notifications']]
   const fieldScreen = ['advisory', 'moisture', 'compare', 'simulation'].includes(screen)
-  return <>
-    <a className="skip" href="#main-content">Skip to content</a>
-    <header className="topbar"><div className="shell topbar-inner"><Brand />
-      <div className="account"><span>{titleCase(account.role)}</span><button onClick={onLogout}>Sign out</button></div>
-    </div></header>
-    <div className="prototype"><div className="shell">PROTOTYPE - SIMULATED DATA</div></div>
-    <main className="shell workspace" id="main-content">
+  return <main className="shell workspace" id="main-content">
       <div className="workspace-heading">
         <div><p className="eyebrow">{team ? `${titleCase(account.role)} workspace` : 'Farmer workspace'}</p>
           <h1>{screen === 'orchards' ? 'Orchard overview'
@@ -262,6 +268,7 @@ function Workspace({ account, fields, token, onLogout, onExpired }) {
           aria-current={screen === key ? 'page' : undefined}>{label}</button>)}
       </nav>
       {screen === 'orchards' && <>
+        <p className="operations-copy muted">Orchard statuses use simulated sensor readings and demo weather.</p>
         {dashboard.error && <p className="error" role="alert">{dashboard.error}</p>}
         {!dashboard.data && !dashboard.error && <p role="status">Loading orchard status…</p>}
         <div className="orchard-list">
@@ -291,7 +298,6 @@ function Workspace({ account, fields, token, onLogout, onExpired }) {
         request={request} onExpired={onExpired} onRead={refresh} timestamp={timestamp} />}
       {screen !== 'notifications' && fields.length === 0 && <p className="panel empty">No orchards are available for this account.</p>}
     </main>
-  </>
 }
 
 function App() {
@@ -312,8 +318,11 @@ function App() {
     if (!token) return
     const controller = new AbortController()
     const options = { token, signal: controller.signal }
-    Promise.all([request('/auth/me', options), request('/fields', options)])
-      .then(([account, fields]) => setSession({ account, fields }))
+    request('/auth/me', options)
+      .then(async account => {
+        const fields = account.role === 'admin' ? [] : await request('/fields', options)
+        if (!controller.signal.aborted) setSession({ account, fields })
+      })
       .catch(failure => {
         if (controller.signal.aborted) return
         if (failure.status === 401) signOut(true)
@@ -329,7 +338,12 @@ function App() {
     <button onClick={() => { setError(''); setAttempt(value => value + 1) }}>Retry</button>{' '}
     <button onClick={() => signOut()}>Sign out</button></main>
   if (!session) return <main className="shell workspace"><p role="status">Loading your orchards…</p></main>
-  return <Workspace {...session} token={token} onLogout={() => signOut()} onExpired={expire} />
+  return <WorkspaceFrame account={session.account} onLogout={() => signOut()}>
+    {session.account.role === 'admin'
+      ? <AdminWorkspace request={request} token={token} onExpired={expire}
+        email={session.account.email} timestamp={timestamp} />
+      : <Workspace {...session} token={token} onExpired={expire} />}
+  </WorkspaceFrame>
 }
 
 createRoot(document.getElementById('root')).render(<App />)
