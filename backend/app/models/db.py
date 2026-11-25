@@ -55,6 +55,12 @@ class SimulationState(Base):
     __mapper_args__ = {"version_id_col": version}
 
 
+class SeededOrchard(Base):
+    __tablename__ = "seeded_orchards"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    field_id: Mapped[int] = mapped_column(ForeignKey("fields.id", ondelete="CASCADE"), unique=True)
+
+
 class Notification(Base):
     __tablename__ = "notifications"
     id: Mapped[int] = mapped_column(primary_key=True)

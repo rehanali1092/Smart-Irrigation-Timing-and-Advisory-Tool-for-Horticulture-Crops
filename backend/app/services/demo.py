@@ -5,7 +5,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import load_config
-from app.models.db import Field, FieldEvent, Notification, SimulationState, User
+from app.models.db import Field, FieldEvent, Notification, SeededOrchard, SimulationState, User
 from app.services.auth import hash_password
 from app.services.simulator_service import CONFIG as SIM_CONFIG, Simulator
 
@@ -43,14 +43,20 @@ def seed_demo(database: Session, *, reset: bool = False) -> None:
     start = datetime.now(timezone.utc) - timedelta(days=days)
     for index, (name, email, preset, age, method) in enumerate(ORCHARDS):
         owner_id = users[email].id
-        existing = database.scalar(select(Field).where(Field.name == name, Field.owner_id == owner_id))
+        marker = database.get(SeededOrchard, name)
+        existing = database.get(Field, marker.field_id) if marker else database.scalar(
+            select(Field).where(Field.name == name, Field.owner_id == owner_id).order_by(Field.id)
+        )
         if existing is not None:
+            if marker is None:
+                database.add(SeededOrchard(key=name, field_id=existing.id))
             if not reset:
                 continue
             database.execute(delete(FieldEvent).where(FieldEvent.field_id == existing.id))
             database.execute(delete(Notification).where(Notification.field_id == existing.id))
             database.execute(delete(SimulationState).where(SimulationState.field_id == existing.id))
             field = existing
+            field.name, field.owner_id = name, owner_id
         else:
             field = Field(name=name, owner_id=owner_id)
             database.add(field)
@@ -64,6 +70,8 @@ def seed_demo(database: Session, *, reset: bool = False) -> None:
         fraction = load_config("crops")["citrus"]["depletion_fraction"]
         field.depletion_mm = sim.depletion_mm
         database.flush()
+        if marker is None and existing is None:
+            database.add(SeededOrchard(key=name, field_id=field.id))
         for _ in range(days):
             irrigation = sim.depletion_mm if sim.depletion_mm >= sim.taw * fraction else 0
             reading = sim.advance(elapsed=timedelta(days=1), net_irrigation_mm=irrigation)

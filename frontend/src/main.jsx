@@ -11,6 +11,7 @@ import { Activity, Settings, useSensorStream } from './workspace-tools.jsx'
 import { BrandMark, Icon, WorkspaceFrame } from './app-shell.jsx'
 import orchardImage from './assets/citrus-orchard.webp'
 import { WeatherView } from './weather.jsx'
+import { OrchardSetup } from './orchard-setup.jsx'
 import './styles.css'
 
 const number = (value, digits = 1) => value == null ? 'Unavailable'
@@ -27,9 +28,9 @@ const syncTime = new Intl.DateTimeFormat('en', {
   timeZone: 'Asia/Karachi', hour: 'numeric', minute: '2-digit', second: '2-digit',
 })
 
-async function request(path, { token, signal, body } = {}) {
+async function request(path, { token, signal, body, method = body ? 'POST' : 'GET' } = {}) {
   const response = await fetch(`/api${path}`, {
-    method: body ? 'POST' : 'GET', signal, cache: 'no-store',
+    method, signal, cache: 'no-store',
     headers: {
       ...(token && { Authorization: `Bearer ${token}` }),
       ...(body && { 'Content-Type': 'application/json' }),
@@ -234,12 +235,15 @@ function FieldDetail({ field, token, screen, onExpired, advisory, history }) {
   </div>
 }
 
-function Workspace({ account, fields, token, onExpired, onLogout, onPasswordChanged }) {
+function Workspace({ account, fields: initialFields, token, onExpired, onLogout, onPasswordChanged }) {
   const team = account.role !== 'farmer'
   const [screen, setScreen] = useState(team ? 'orchards' : 'advisory')
-  const [selected, setSelected] = useState(fields[0]?.id)
+  const [selected, setSelected] = useState(initialFields[0]?.id)
   const [updatedFields, setUpdatedFields] = useState({})
-  const field = updatedFields[selected] ?? fields.find(item => item.id === selected)
+  const fieldMap = new Map(initialFields.map(item => [item.id, item]))
+  for (const item of Object.values(updatedFields)) fieldMap.set(item.id, item)
+  const fields = [...fieldMap.values()]
+  const field = fieldMap.get(selected)
   const [reload, setReload] = useState(0)
   const refresh = useCallback(() => setReload(value => value + 1), [])
   const [cadence, setCadence] = useState(() => {
@@ -255,7 +259,7 @@ function Workspace({ account, fields, token, onExpired, onLogout, onPasswordChan
     screen === 'orchards' ? cadence : 0)
   const notifications = useWorkspaceData('/notifications', request, token, reload, onExpired)
   const unread = notifications.data?.filter(entry => !entry.read).length ?? 0
-  const tabs = [...(team ? [['orchards', 'Orchards']] : []),
+  const tabs = [...(team ? [['orchards', 'Orchards'], ['setup', 'Orchard setup']] : []),
     ['advisory', 'Advisory'], ['moisture', 'Soil moisture'], ['weather', 'Weather'],
     ['activity', 'Activity log'], ['compare', 'Compare models'],
     ...(team ? [['simulation', 'Simulation controls']] : []),
@@ -277,6 +281,7 @@ function Workspace({ account, fields, token, onExpired, onLogout, onPasswordChan
           <h1>{screen === 'settings' ? 'Settings' : screen === 'activity' ? 'Orchard activity' : screen === 'orchards' ? 'Orchard overview'
             : screen === 'notifications' ? 'Notifications'
               : screen === 'simulation' ? 'Simulation controls' : screen === 'weather' ? 'Weather'
+                : screen === 'setup' ? 'Orchard setup'
                 : screen === 'compare' ? 'Compare models' : field?.name ?? 'Your orchards'}</h1>
           {showReadings && field && <p className="workspace-subtitle">
             {titleCase(field.crop)} · {titleCase(field.orchard_age)} · {titleCase(field.soil_type)} · {titleCase(field.irrigation_method)}
@@ -319,6 +324,12 @@ function Workspace({ account, fields, token, onExpired, onLogout, onPasswordChan
       }
       {screen === 'weather' && field && <WeatherView key={field.id} field={field} request={request}
         token={token} onExpired={onExpired} revision={reload} cadence={cadence} />}
+      {screen === 'setup' && <OrchardSetup fields={fields} request={request} token={token}
+        onExpired={onExpired} onSaved={item => {
+          setUpdatedFields(previous => ({ ...previous, [item.id]: item }))
+          setSelected(item.id)
+          refresh()
+        }} />}
       {screen === 'simulation' && field && <SimulationControls key={field.id} field={field} token={token}
         request={request} onExpired={onExpired} onResult={result => {
           setUpdatedFields(previous => ({ ...previous, [field.id]: result.field }))

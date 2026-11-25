@@ -79,6 +79,7 @@ class FieldInput(BaseModel):
     pump_discharge_lps: float = Input(gt=0)
     lat: float = Input(default=WEATHER_CONFIG["latitude"], ge=-90, le=90)
     lon: float = Input(default=WEATHER_CONFIG["longitude"], ge=-180, le=180)
+    owner_id: int | None = Input(default=None, gt=0)
 
 
 class ReadingInput(BaseModel):
@@ -117,7 +118,7 @@ def visible_field(database, actor, field_id):
 
 
 def field_view(field):
-    keys = ("id", "owner_id", *FieldInput.model_fields)
+    keys = ("id", *FieldInput.model_fields)
     return {**{key: getattr(field, key) for key in keys},
             "data_source": "demo", "data_label": LABEL}
 
@@ -245,12 +246,57 @@ def dashboard(actor: Actor, database: Database):
 
 @router.post("/fields", status_code=201)
 def create_field(body: FieldInput, actor: Actor, database: Database):
+    validate_field(body)
+    owner_id = field_owner(body, actor, database)
+    field = Field(owner_id=owner_id, depletion_mm=0, **body.model_dump(exclude={"owner_id"}))
+    database.add(field)
+    database.flush()
+    return field_view(field)
+
+
+def validate_field(body):
     if (body.crop not in CROPS or body.orchard_age not in CROPS[body.crop]["ages"]
             or body.soil_type not in SOILS or body.irrigation_method not in METHODS):
         raise HTTPException(422, "Unknown crop, orchard age, soil or irrigation method")
-    field = Field(owner_id=actor.id, depletion_mm=0, **body.model_dump())
-    database.add(field)
-    database.flush()
+
+
+def field_owner(body, actor, database, default=None):
+    if body.owner_id is None or body.owner_id == actor.id:
+        return default if body.owner_id is None and default is not None else actor.id
+    require_team(actor)
+    owner = database.get(User, body.owner_id)
+    if owner is None or owner.role != "farmer":
+        raise HTTPException(422, "Select a farmer account")
+    return owner.id
+
+
+@router.get("/orchard-setup/options")
+def orchard_options(actor: Actor, database: Database):
+    require_team(actor)
+    farmers = database.execute(select(User.id, User.email).where(User.role == "farmer").order_by(User.email))
+    return {
+        "farmers": [{"id": farmer.id, "email": farmer.email} for farmer in farmers],
+        "crops": {key: list(value["ages"]) for key, value in CROPS.items()},
+        "soils": list(SOILS), "methods": list(METHODS),
+        "location": {"lat": WEATHER_CONFIG["latitude"], "lon": WEATHER_CONFIG["longitude"]},
+    }
+
+
+@router.put("/fields/{field_id}")
+def edit_field(field_id: int, body: FieldInput, actor: Actor, database: Database):
+    require_team(actor)
+    field = visible_field(database, actor, field_id)
+    validate_field(body)
+    owner_id = field_owner(body, actor, database, default=field.owner_id)
+    soil_changed = (body.crop, body.orchard_age, body.soil_type) != (field.crop, field.orchard_age, field.soil_type)
+    if soil_changed and database.get(SimulationState, field_id):
+        raise HTTPException(409, "Reset the orchard scenario before changing crop, age or soil.")
+    old_taw = total_available_water(*soil_parameters(field))
+    for key, value in body.model_dump(exclude={"owner_id"}).items():
+        setattr(field, key, value)
+    field.owner_id = owner_id
+    if soil_changed:
+        field.depletion_mm *= total_available_water(*soil_parameters(field)) / old_taw
     return field_view(field)
 
 

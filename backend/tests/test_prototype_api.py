@@ -63,6 +63,9 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             all_fields = (await client.get("/fields", headers=officer)).json()
             assert len(own) == 2
             assert len(all_fields) == 4
+            assert (await client.get("/orchard-setup/options", headers=farmer)).status_code == 403
+            setup = (await client.get("/orchard-setup/options", headers=officer)).json()
+            assert any(user["id"] == own[0]["owner_id"] for user in setup["farmers"])
             foreign = next(field["id"] for field in all_fields if field not in own)
             for suffix in ("", "/history", "/advisory", "/weather", "/compare", "/report.csv"):
                 assert (await client.get(f"/fields/{foreign}{suffix}", headers=farmer)).status_code == 404
@@ -80,6 +83,12 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             })
             assert created.status_code == 201
             field_id = created.json()["id"]
+            profile = {key: value for key, value in created.json().items() if key not in ("id", "data_source", "data_label")}
+            assert (await client.put(f"/fields/{field_id}", headers=farmer, json=profile)).status_code == 403
+            edited = await client.put(f"/fields/{field_id}", headers=officer,
+                                      json={**profile, "pump_discharge_lps": 25})
+            assert edited.status_code == 200
+            assert edited.json()["pump_discharge_lps"] == 25
             reading = await client.post("/sensors/readings", headers=farmer, json={
                 "field_id": field_id, "timestamp": datetime.now(timezone.utc).isoformat(),
                 "moisture_15cm": 0.13, "moisture_30cm": 0.14, "soil_temp_c": 27,
