@@ -208,7 +208,7 @@ def irrigate(field_id: int, body: IrrigationInput, actor: Actor, database: Datab
 @router.get("/fields/{field_id}/advisory")
 def field_advisory(field_id: int, actor: Actor, database: Database):
     field = visible_field(database, actor, field_id)
-    fc, _, depth = soil_parameters(field)
+    fc, wp, depth = soil_parameters(field)
     now = datetime.now(timezone.utc)
     latest_events = database.scalars(events_for(field_id).where(FieldEvent.kind == "reading").limit(2)).all()
     readings = [Reading(timestamp=datetime.fromisoformat(event.timestamp), **event.payload)
@@ -242,6 +242,7 @@ def field_advisory(field_id: int, actor: Actor, database: Database):
         if not changed.rowcount:
             raise HTTPException(409, "Field changed while generating advice. Retry the request.")
     return {**asdict(result), "reason_ur": None,
+            "field_capacity": fc, "wilting_point": wp,
             "last_reading_at": readings[0].timestamp if readings else None}
 
 
