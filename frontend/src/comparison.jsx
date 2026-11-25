@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useWorkspaceData } from './operations.jsx'
+import { Icon } from './app-shell.jsx'
 
 const models = [
   ['actual', 'Simulated reference', '#213b31'],
@@ -96,7 +97,8 @@ export function ReportDownload({ field, token, onExpired }) {
     }
   }
   return <details className="panel report-panel">
-    <summary>Orchard report <span>CSV download</span></summary>
+    <summary><Icon name="report" /><strong>Orchard report</strong>
+      <span>CSV download</span><Icon name="chevron" /></summary>
     <p className="operations-copy">Download demo readings, logged events, advisories and your notifications. Leave dates blank for all records.</p>
     <form className="report-form" onSubmit={download}>
       <label>Start date<input type="date" name="from" /></label>

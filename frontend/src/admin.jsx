@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useWorkspaceData } from './operations.jsx'
-import { Settings, Sidebar } from './workspace-tools.jsx'
+import { Settings } from './workspace-tools.jsx'
+import { WorkspaceFrame } from './app-shell.jsx'
 
-export function AdminWorkspace({ request, token, onExpired, account, onPasswordChanged, timestamp }) {
+export function AdminWorkspace({ request, token, onExpired, onLogout, account, onPasswordChanged, timestamp }) {
   const [section, setSection] = useState('accounts')
   const [revision, setRevision] = useState(0)
   const { data, error: loadError } = useWorkspaceData('/admin/overview', request, token, revision, onExpired)
@@ -36,13 +37,11 @@ export function AdminWorkspace({ request, token, onExpired, account, onPasswordC
     if (await save('/admin/users', body, `Account created for ${body.email}.`)) form.reset()
   }
 
-  return <div className="shell workspace workspace-layout">
-    <Sidebar label="Administration" screen={section} tabs={[
+  return <WorkspaceFrame account={account} onLogout={onLogout} label="Administration" screen={section} tabs={[
       ['accounts', 'User accounts'], ['demo', 'Demo data'], ['recovery', 'Password recovery'], ['settings', 'Settings'],
-    ]} onSelect={key => { setSection(key); setNotice(''); setError(''); setConfirmReset(false) }} />
-    <main className="workspace-body" id="main-content">
+    ]} onSelect={key => { setSection(key); setNotice(''); setError(''); setConfirmReset(false) }}>
     <div className="workspace-heading"><div>
-      <p className="eyebrow">Administration</p><h1>System administration</h1><p className="muted">{account.email}</p>
+      <h1>System administration</h1><p className="workspace-subtitle">{account.email}</p>
     </div></div>
     {(error || loadError) && <p className="error" role="alert">{error || loadError}</p>}
     {notice && <p className="panel admin-feedback" role="status">{notice}</p>}
@@ -105,5 +104,5 @@ export function AdminWorkspace({ request, token, onExpired, account, onPasswordC
     </section>}
     {section === 'settings' && <Settings account={account} request={request} token={token}
       onExpired={onExpired} onPasswordChanged={onPasswordChanged} />}
-  </main></div>
+  </WorkspaceFrame>
 }

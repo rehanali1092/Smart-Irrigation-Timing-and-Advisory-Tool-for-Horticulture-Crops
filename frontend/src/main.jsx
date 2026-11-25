@@ -7,7 +7,9 @@ import {
 import { NotificationCenter, SimulationControls, useWorkspaceData } from './operations.jsx'
 import { Calibration, Comparison, ReportDownload } from './comparison.jsx'
 import { AdminWorkspace } from './admin.jsx'
-import { Activity, Settings, Sidebar, useSensorStream } from './workspace-tools.jsx'
+import { Activity, Settings, useSensorStream } from './workspace-tools.jsx'
+import { BrandMark, Icon, WorkspaceFrame } from './app-shell.jsx'
+import orchardImage from './assets/citrus-orchard.webp'
 import './styles.css'
 
 const number = (value, digits = 1) => value == null ? 'Unavailable'
@@ -41,14 +43,6 @@ async function request(path, { token, signal, body } = {}) {
   return response.json()
 }
 
-function BrandMark() {
-  return <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-}
-
-function Brand() {
-  return <span className="brand"><BrandMark />Smart Irrigation Advisor</span>
-}
-
 function Login({ onLogin, expired, passwordChanged }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -76,15 +70,16 @@ function Login({ onLogin, expired, passwordChanged }) {
     }
   }
   return <main className="login-layout">
-    <aside className="login-side">
-      <div><BrandMark />
+    <div className="login-side">
+      <img src={orchardImage} alt="" width="1120" height="1400" fetchPriority="high" />
+      <div className="login-brand"><BrandMark />
         <h1>Smart Irrigation Advisor</h1>
         <p>Know when to water.</p>
       </div>
-    </aside>
-    <section className="login-form">
+    </div>
+    <section className="login-form" aria-labelledby="sign-in-title">
       <form onSubmit={submit}>
-        <h2>{recover ? 'Forgot password' : 'Sign in'}</h2>
+        <h2 id="sign-in-title">{recover ? 'Forgot password' : 'Sign in'}</h2>
         {expired && <p role="status">Your session expired. Sign in to continue.</p>}
         {passwordChanged && !recover && <p role="status">Password updated. Sign in again.</p>}
         {recover && <p>Submit your email and contact the demo administrator to verify your identity.</p>}
@@ -93,7 +88,7 @@ function Login({ onLogin, expired, passwordChanged }) {
         {!recover && <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{busy ? 'Please wait…' : recover ? 'Request password reset' : 'Sign in'}</button>
-        <button type="button" disabled={busy} onClick={() => {
+        <button className="login-link" type="button" disabled={busy} onClick={() => {
           setRecover(value => !value); setError(''); setRequested(false)
         }}>{recover ? 'Back to sign in' : 'Forgot password?'}</button>
       </form>
@@ -110,13 +105,23 @@ function Metric({ label, value, unit, empty = 'Unavailable' }) {
 
 function Advice({ advice }) {
   const due = advice.decision === 'Irrigate now'
-  return <>
+  return <div className="advice-board">
     <section className={`panel recommendation ${due ? 'due' : ''}`} aria-labelledby="decision">
-      <div className="section-top"><p className="eyebrow">Current recommendation</p><span className="tag">{advice.data_label}</span></div>
+      <div className="section-top"><div className="recommendation-label"><Icon name="advisory" />
+        <p className="eyebrow">Current recommendation</p></div><span className="tag">{advice.data_label}</span></div>
       <h2 id="decision">{advice.decision}</h2>
       <p>{advice.reason_en}</p>
     </section>
-    <dl className="metrics">
+    <section className="panel field-summary">
+      <h2>Field conditions</h2>
+      <dl>
+        <div><dt>Moisture trigger</dt><dd>{percent(advice.threshold)}</dd></div>
+        <div><dt>Last sensor reading</dt>
+          <dd>{advice.last_reading_at ? timestamp.format(new Date(advice.last_reading_at)) : 'Unavailable'}</dd></div>
+        {advice.water_mm != null && <div><dt>Gross application depth</dt><dd>{number(advice.water_mm)} mm</dd></div>}
+      </dl>
+    </section>
+    <dl className="metrics advice-metrics">
       <Metric label="Next irrigation" value={advice.days_to_next === 0 ? 'Now'
         : advice.days_to_next == null ? null : number(advice.days_to_next)}
         empty={advice.decision === 'Wait: rain expected' ? 'After rain check' : advice.decision === 'Wait' && advice.predicted_moisture.length ? 'Beyond forecast' : 'Unavailable'}
@@ -126,16 +131,10 @@ function Advice({ advice }) {
       <Metric label="Estimated field runtime" value={advice.pump_minutes == null ? null : number(advice.pump_minutes, 0)}
         unit="min" empty={advice.decision.startsWith('Wait') ? 'None advised' : 'Unavailable'} />
     </dl>
-    <section className="panel observations">
-      <div><h3>Moisture trigger</h3><p>{percent(advice.threshold)}</p></div>
-      <div><h3>Last sensor reading</h3>
-        <p>{advice.last_reading_at ? timestamp.format(new Date(advice.last_reading_at)) : 'Unavailable'}</p></div>
-      {advice.water_mm != null && <div><h3>Gross application depth</h3><p>{number(advice.water_mm)} mm</p></div>}
-    </section>
     {advice.alerts.length > 0 && <section className="panel alerts"><h3>Alerts</h3>
       <ul>{advice.alerts.map(alert => <li key={alert}>{alert}</li>)}</ul>
     </section>}
-  </>
+  </div>
 }
 
 const SERIES = [
@@ -246,18 +245,7 @@ function FieldDetail({ field, token, screen, onExpired, revision }) {
   </div>
 }
 
-function WorkspaceFrame({ account, onLogout, children }) {
-  return <>
-    <a className="skip" href="#main-content">Skip to content</a>
-    <header className="topbar"><div className="shell topbar-inner"><Brand />
-      <div className="account"><span>{titleCase(account.role)}</span><button onClick={onLogout}>Sign out</button></div>
-    </div></header>
-    <div className="prototype"><div className="shell">PROTOTYPE - SIMULATED DATA</div></div>
-    {children}
-  </>
-}
-
-function Workspace({ account, fields, token, onExpired, onPasswordChanged }) {
+function Workspace({ account, fields, token, onExpired, onLogout, onPasswordChanged }) {
   const team = account.role !== 'farmer'
   const [screen, setScreen] = useState(team ? 'orchards' : 'advisory')
   const [selected, setSelected] = useState(fields[0]?.id)
@@ -280,16 +268,16 @@ function Workspace({ account, fields, token, onExpired, onPasswordChanged }) {
   const tabs = [...(team ? [['orchards', 'Orchards']] : []),
     ['advisory', 'Advisory'], ['moisture', 'Soil moisture'], ['activity', 'Activity log'], ['compare', 'Compare models'],
     ...(team ? [['simulation', 'Simulation controls']] : []),
-    ['notifications', unread ? `Notifications (${unread})` : 'Notifications'], ['settings', 'Settings']]
+    ['notifications', 'Notifications', unread], ['settings', 'Settings']]
   const fieldScreen = ['advisory', 'moisture', 'compare', 'simulation', 'activity'].includes(screen)
-  return <div className="shell workspace workspace-layout">
-      <Sidebar label="Workspace" tabs={tabs} screen={screen} onSelect={setScreen} />
-      <main className="workspace-body" id="main-content">
+  return <WorkspaceFrame account={account} onLogout={onLogout} label="Orchard management"
+    tabs={tabs} screen={screen} onSelect={setScreen}>
       <div className="workspace-heading">
-        <div><p className="eyebrow">{team ? `${titleCase(account.role)} workspace` : 'Farmer workspace'}</p>
+        <div className="workspace-title">
           <h1>{screen === 'settings' ? 'Settings' : screen === 'activity' ? 'Orchard activity' : screen === 'orchards' ? 'Orchard overview'
             : screen === 'notifications' ? 'Notifications'
-              : screen === 'simulation' ? 'Simulation controls' : field?.name ?? 'Your orchards'}</h1>
+              : screen === 'simulation' ? 'Simulation controls'
+                : screen === 'compare' ? 'Compare models' : field?.name ?? 'Your orchards'}</h1>
           {['advisory', 'moisture'].includes(screen) && field && <p className="workspace-subtitle">
             {titleCase(field.crop)} · {titleCase(field.orchard_age)} · {titleCase(field.soil_type)} · {titleCase(field.irrigation_method)}
           </p>}
@@ -299,7 +287,7 @@ function Workspace({ account, fields, token, onExpired, onPasswordChanged }) {
           <select id="orchard-select" value={selected} onChange={event => setSelected(Number(event.target.value))}>
             {fields.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></div>
-          {['advisory', 'moisture'].includes(screen) && <button onClick={refresh}>Refresh</button>}
+          {['advisory', 'moisture'].includes(screen) && <button className="icon-button" onClick={refresh}><Icon name="refresh" />Refresh</button>}
         </div>}
       </div>
       {stream.active !== null && screen !== 'activity' && <div className="panel stream-actions">
@@ -337,7 +325,7 @@ function Workspace({ account, fields, token, onExpired, onPasswordChanged }) {
       {screen === 'notifications' && <NotificationCenter notifications={notifications} token={token}
         request={request} onExpired={onExpired} onRead={refresh} timestamp={timestamp} />}
       {fieldScreen && fields.length === 0 && <p className="panel empty">No orchards are available for this account.</p>}
-    </main></div>
+    </WorkspaceFrame>
 }
 
 function App() {
@@ -384,12 +372,10 @@ function App() {
     <button onClick={() => { setError(''); setAttempt(value => value + 1) }}>Retry</button>{' '}
     <button onClick={() => signOut()}>Sign out</button></main>
   if (!session) return <main className="shell workspace"><p role="status">Loading your orchards…</p></main>
-  return <WorkspaceFrame account={session.account} onLogout={() => signOut()}>
-    {session.account.role === 'admin'
-      ? <AdminWorkspace request={request} token={token} onExpired={expire}
-        account={session.account} onPasswordChanged={afterPasswordChange} timestamp={timestamp} />
-      : <Workspace {...session} token={token} onExpired={expire} onPasswordChanged={afterPasswordChange} />}
-  </WorkspaceFrame>
+  return session.account.role === 'admin'
+    ? <AdminWorkspace request={request} token={token} onExpired={expire} onLogout={() => signOut()}
+      account={session.account} onPasswordChanged={afterPasswordChange} timestamp={timestamp} />
+    : <Workspace {...session} token={token} onExpired={expire} onLogout={() => signOut()} onPasswordChanged={afterPasswordChange} />
 }
 
 createRoot(document.getElementById('root')).render(<App />)

@@ -1,19 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useWorkspaceData } from './operations.jsx'
 
-export function Sidebar({ label, tabs, screen, onSelect }) {
-  const [open, setOpen] = useState(false)
-  return <aside className="sidebar">
-    <button className="mobile-menu" aria-expanded={open} aria-controls="workspace-links"
-      onClick={() => setOpen(value => !value)}>Navigation <span>{open ? '−' : '+'}</span></button>
-    <nav id="workspace-links" className={`sidebar-links ${open ? 'is-open' : ''}`} aria-label={label}>
-      <p className="eyebrow">{label}</p>
-      {tabs.map(([key, title]) => <button key={key} aria-current={screen === key ? 'page' : undefined}
-        onClick={() => { onSelect(key); setOpen(false) }}>{title}</button>)}
-    </nav>
-  </aside>
-}
-
 export function useSensorStream({ request, token, onExpired, onSample, cadence }) {
   const [active, setActive] = useState(null)
   const [error, setError] = useState('')
