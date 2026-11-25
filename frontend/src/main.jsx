@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from 'recharts'
+import { NotificationCenter, SimulationControls, useWorkspaceData } from './operations.jsx'
 import './styles.css'
 
 const number = (value, digits = 1) => value == null ? 'Unavailable'
@@ -224,10 +225,18 @@ function Workspace({ account, fields, token, onLogout, onExpired }) {
   const team = account.role !== 'farmer'
   const [screen, setScreen] = useState(team ? 'orchards' : 'advisory')
   const [selected, setSelected] = useState(fields[0]?.id)
-  const field = fields.find(item => item.id === selected)
+  const [updatedFields, setUpdatedFields] = useState({})
+  const field = updatedFields[selected] ?? fields.find(item => item.id === selected)
   const [reload, setReload] = useState(0)
+  const refresh = () => setReload(value => value + 1)
+  const dashboard = useWorkspaceData(team ? '/dashboard' : null, request, token, reload, onExpired)
+  const notifications = useWorkspaceData('/notifications', request, token, reload, onExpired)
+  const unread = notifications.data?.filter(entry => !entry.read).length ?? 0
   const tabs = [...(team ? [['orchards', 'Orchards']] : []),
-    ['advisory', 'Advisory'], ['moisture', 'Soil moisture']]
+    ['advisory', 'Advisory'], ['moisture', 'Soil moisture'],
+    ...(team ? [['simulation', 'Simulation controls']] : []),
+    ['notifications', unread ? `Notifications (${unread})` : 'Notifications']]
+  const fieldScreen = ['advisory', 'moisture', 'simulation'].includes(screen)
   return <>
     <a className="skip" href="#main-content">Skip to content</a>
     <header className="topbar"><div className="shell topbar-inner"><Brand />
@@ -237,8 +246,10 @@ function Workspace({ account, fields, token, onLogout, onExpired }) {
     <main className="shell workspace" id="main-content">
       <div className="workspace-heading">
         <div><p className="eyebrow">{team ? `${titleCase(account.role)} workspace` : 'Farmer workspace'}</p>
-          <h1>{screen === 'orchards' ? 'Orchard overview' : field?.name ?? 'Your orchards'}</h1></div>
-        {screen !== 'orchards' && fields.length > 0 && <div className="selector">
+          <h1>{screen === 'orchards' ? 'Orchard overview'
+            : screen === 'notifications' ? 'Notifications'
+              : screen === 'simulation' ? 'Simulation controls' : field?.name ?? 'Your orchards'}</h1></div>
+        {fieldScreen && fields.length > 0 && <div className="selector">
           <label htmlFor="orchard-select">Orchard</label>
           <select id="orchard-select" value={selected} onChange={event => setSelected(Number(event.target.value))}>
             {fields.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -248,19 +259,33 @@ function Workspace({ account, fields, token, onLogout, onExpired }) {
         {tabs.map(([key, label]) => <button key={key} onClick={() => setScreen(key)}
           aria-current={screen === key ? 'page' : undefined}>{label}</button>)}
       </nav>
-      {screen === 'orchards' && <div className="orchard-list">
-        {fields.map(item => <button className="panel orchard" key={item.id} onClick={() => {
+      {screen === 'orchards' && <>
+        {dashboard.error && <p className="error" role="alert">{dashboard.error}</p>}
+        {!dashboard.data && !dashboard.error && <p role="status">Loading orchard status…</p>}
+        <div className="orchard-list">
+        {(dashboard.data ?? []).map(item => <button className="panel orchard" key={item.id} onClick={() => {
           setSelected(item.id); setScreen('advisory')
-        }}><span className="tag">{item.data_label}</span><strong>{item.name}</strong>
+        }}><span className="section-top"><span className="tag">{item.data_label}</span>
+          <span className="field-status" data-status={item.status}>{item.status}</span></span><strong>{item.name}</strong>
           <span>{titleCase(item.soil_type)} · {titleCase(item.irrigation_method)}</span>
+          <span className="muted">Last reading: {item.last_reading_at
+            ? timestamp.format(new Date(item.last_reading_at)) : 'Unavailable'}</span>
+          {item.alerts.length > 0 && <span className="muted">{item.alerts.join(' · ')}</span>}
           <span className="orchard-link">View advisory</span></button>)}
-      </div>}
-      {screen !== 'orchards' && field && <>
+        </div></>}
+      {['advisory', 'moisture'].includes(screen) && field && <>
         <div className="field-meta"><p>{titleCase(field.crop)} · {titleCase(field.orchard_age)} · {titleCase(field.soil_type)} · {titleCase(field.irrigation_method)}</p>
-          <button onClick={() => setReload(value => value + 1)}>Refresh</button></div>
+          <button onClick={refresh}>Refresh</button></div>
         <FieldDetail key={`${field.id}-${reload}`} field={field} token={token} screen={screen} onExpired={onExpired} />
       </>}
-      {fields.length === 0 && <p className="panel empty">No orchards are available for this account.</p>}
+      {screen === 'simulation' && field && <SimulationControls key={field.id} field={field} token={token}
+        request={request} onExpired={onExpired} onResult={result => {
+          setUpdatedFields(previous => ({ ...previous, [field.id]: result.field }))
+          refresh()
+        }} />}
+      {screen === 'notifications' && <NotificationCenter notifications={notifications} token={token}
+        request={request} onExpired={onExpired} onRead={refresh} timestamp={timestamp} />}
+      {screen !== 'notifications' && fields.length === 0 && <p className="panel empty">No orchards are available for this account.</p>}
     </main>
   </>
 }
@@ -271,13 +296,14 @@ function App() {
   const [expired, setExpired] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  function signOut(timedOut = false) {
+  const signOut = useCallback((timedOut = false) => {
     sessionStorage.removeItem('irrigation-token')
     setSession(null)
     setError('')
     setToken(null)
     setExpired(timedOut)
-  }
+  }, [])
+  const expire = useCallback(() => signOut(true), [signOut])
   useEffect(() => {
     if (!token) return
     const controller = new AbortController()
@@ -290,7 +316,7 @@ function App() {
         else setError(failure.message)
       })
     return () => controller.abort()
-  }, [token, attempt])
+  }, [token, attempt, signOut])
   if (!token) return <Login expired={expired} onLogin={next => {
     sessionStorage.setItem('irrigation-token', next)
     setToken(next)
@@ -299,7 +325,7 @@ function App() {
     <button onClick={() => { setError(''); setAttempt(value => value + 1) }}>Retry</button>{' '}
     <button onClick={() => signOut()}>Sign out</button></main>
   if (!session) return <main className="shell workspace"><p role="status">Loading your orchards…</p></main>
-  return <Workspace {...session} token={token} onLogout={() => signOut()} onExpired={() => signOut(true)} />
+  return <Workspace {...session} token={token} onLogout={() => signOut()} onExpired={expire} />
 }
 
 createRoot(document.getElementById('root')).render(<App />)

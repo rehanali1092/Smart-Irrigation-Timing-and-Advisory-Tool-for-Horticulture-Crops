@@ -45,3 +45,6 @@ npm run dev
 Open `http://localhost:5173` and sign in with a demo account. Vite forwards
 API calls to FastAPI on port 8000. Run `npm run build` to check the frontend
 build. Signing out clears the local session token.
+
+See [the officer demo script](docs/demo-script.md) for the dashboard,
+simulation scenarios and notification walkthrough.

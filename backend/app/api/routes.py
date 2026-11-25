@@ -6,19 +6,20 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field as Input, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
 
-from app.core.advisory import CROPS, METHODS, SOILS, advise
-from app.core.water_balance import daily_depletion, root_moisture, total_available_water
-from app.models.db import Field, FieldEvent, User
+from app.core.advisory import CROPS, METHODS, SOILS
+from app.core.water_balance import daily_depletion, total_available_water
+from app.models.db import Field, Notification, SimulationState, User
 from app.services.auth import (
     Actor, Database, DUMMY_HASH, hash_password, issue_token, unauthorized, verify_password,
 )
 from app.services.demo import LABEL, add_event, seed_demo
-from app.services.quality import Reading, check_reading
-from app.services.weather import CONFIG as WEATHER_CONFIG, WeatherService
+from app.services.field_advice import evaluate_field, events_for, soil_parameters, weather
+from app.services.scenarios import CONFIG as SCENARIOS, SimulationInput, run_event
+from app.services.weather import CONFIG as WEATHER_CONFIG
 
 router = APIRouter()
-weather = WeatherService()
 
 
 class Login(BaseModel):
@@ -100,17 +101,6 @@ def field_view(field):
             "data_source": "demo", "data_label": LABEL}
 
 
-def events_for(field_id):
-    return select(FieldEvent).where(FieldEvent.field_id == field_id).order_by(
-        FieldEvent.timestamp.desc(), FieldEvent.id.desc()
-    )
-
-
-def soil_parameters(field):
-    soil = SOILS[field.soil_type]
-    return soil["fc"], soil["wp"], CROPS[field.crop]["root_depth_m"]
-
-
 @router.post("/auth/login")
 def login(body: Login, database: Database):
     user = database.scalar(select(User).where(User.email == body.email.strip().lower()))
@@ -143,6 +133,34 @@ def fields(actor: Actor, database: Database):
     if actor.role == "farmer":
         query = query.where(Field.owner_id == actor.id)
     return [field_view(field) for field in database.scalars(query)]
+
+
+def require_team(actor):
+    if actor.role not in ("officer", "admin"):
+        raise HTTPException(403, "Officer or admin access required")
+
+
+@router.get("/dashboard")
+def dashboard(actor: Actor, database: Database):
+    require_team(actor)
+    fields = database.scalars(select(Field).order_by(Field.id)).all()
+    results = []
+    for field in fields:
+        advice = evaluate_field(database, field)
+        sensor_issue = any(alert.startswith(("Sensor", "Stale sensor", "Missing sensor", "Moisture spike"))
+                           for alert in advice["alerts"])
+        days = advice["days_to_next"]
+        if advice["decision"] == "Irrigate now":
+            status = "Irrigate now"
+        elif sensor_issue:
+            status = "Sensor issue"
+        elif days is not None and days <= SCENARIOS["irrigate_soon_days"]:
+            status = "Irrigate soon"
+        else:
+            status = "OK"
+        results.append({**field_view(field), "status": status, "alerts": advice["alerts"],
+                        "last_reading_at": advice["last_reading_at"]})
+    return results
 
 
 @router.post("/fields", status_code=201)
@@ -201,49 +219,55 @@ def irrigate(field_id: int, body: IrrigationInput, actor: Actor, database: Datab
     ).values(depletion_mm=next_depletion, rain_delays_used=0))
     if not changed.rowcount:
         raise HTTPException(409, "Field changed during irrigation logging. Retry the request.")
-    add_event(database, field_id, "irrigation", datetime.now(timezone.utc), body.model_dump())
+    state = database.get(SimulationState, field_id)
+    now = datetime.now(timezone.utc)
+    if state and state.active:
+        now = max(now, datetime.fromisoformat(state.active["timestamp"]))
+        state.active = {**state.active, "delay_active": False, "rain_missed": False}
+    add_event(database, field_id, "irrigation", now, body.model_dump())
     return {"status": "recorded", "depletion_mm": next_depletion, "data_label": LABEL}
 
 
 @router.get("/fields/{field_id}/advisory")
 def field_advisory(field_id: int, actor: Actor, database: Database):
-    field = visible_field(database, actor, field_id)
-    fc, wp, depth = soil_parameters(field)
-    now = datetime.now(timezone.utc)
-    latest_events = database.scalars(events_for(field_id).where(FieldEvent.kind == "reading").limit(2)).all()
-    readings = [Reading(timestamp=datetime.fromisoformat(event.timestamp), **event.payload)
-                for event in latest_events]
-    model_moisture = root_moisture(fc, field.depletion_mm, depth)
-    previous = readings[1] if len(readings) > 1 else None
-    if previous and check_reading(previous, now=now, model_moisture=model_moisture).alerts:
-        previous = None
-    wetting = previous is not None and len(readings) > 0 and database.scalar(
-        select(FieldEvent.id).where(
-            FieldEvent.field_id == field_id, FieldEvent.kind == "irrigation",
-            FieldEvent.timestamp > previous.timestamp.isoformat(),
-            FieldEvent.timestamp <= readings[0].timestamp.isoformat(),
-        ).limit(1)
-    ) is not None
-    quality = check_reading(readings[0] if readings else None, now=now,
-                            model_moisture=model_moisture, previous_good=previous, wetting_event=wetting)
-    outlook = weather.get(latitude=field.lat, longitude=field.lon)
-    params = dict(crop=field.crop, age=field.orchard_age, soil=field.soil_type,
-                  method=field.irrigation_method, depletion_mm=field.depletion_mm,
-                  area_acres=field.area_acres, discharge_lps=field.pump_discharge_lps,
-                  forecast=outlook.forecast, measured_moisture=None, data_source="demo",
-                  weather_stale=outlook.stale, quality=quality)
-    used = field.rain_delays_used
-    result = advise(**params, rain_delays_used=used)
-    if result.rain_delays_used != used:
-        changed = database.execute(update(Field).where(
-            Field.id == field_id, Field.rain_delays_used == used,
-            Field.depletion_mm == field.depletion_mm,
-        ).values(rain_delays_used=result.rain_delays_used))
-        if not changed.rowcount:
-            raise HTTPException(409, "Field changed while generating advice. Retry the request.")
-    return {**asdict(result), "reason_ur": None,
-            "field_capacity": fc, "wilting_point": wp,
-            "last_reading_at": readings[0].timestamp if readings else None}
+    return evaluate_field(database, visible_field(database, actor, field_id))
+
+
+@router.get("/simulation/options")
+def simulation_options(actor: Actor):
+    require_team(actor)
+    return {"scenarios": SCENARIOS["options"], "amount_mm": SCENARIOS["manual_water_mm"],
+            "data_label": LABEL}
+
+
+@router.post("/simulation/event")
+def simulate(body: SimulationInput, actor: Actor, database: Database):
+    require_team(actor)
+    field = visible_field(database, actor, body.field_id)
+    try:
+        return {**run_event(database, field, actor, body), "field": field_view(field)}
+    except ValueError as error:
+        raise HTTPException(422, str(error))
+    except (IntegrityError, StaleDataError):
+        raise HTTPException(409, "The orchard changed during simulation. Refresh and retry.")
+
+
+@router.get("/notifications")
+def notifications(actor: Actor, database: Database):
+    entries = database.scalars(select(Notification).where(Notification.user_id == actor.id)
+                               .order_by(Notification.id.desc())).all()
+    return [{"id": entry.id, "field_id": entry.field_id, "title": entry.title,
+             "message": entry.message, "timestamp": entry.timestamp, "read": entry.read,
+             "data_source": "demo", "data_label": LABEL} for entry in entries]
+
+
+@router.post("/notifications/{notification_id}/read")
+def read_notification(notification_id: int, actor: Actor, database: Database):
+    entry = database.get(Notification, notification_id)
+    if entry is None or entry.user_id != actor.id:
+        raise HTTPException(404, "Notification not found")
+    entry.read = True
+    return {"id": entry.id, "read": True}
 
 
 @router.post("/admin/reset-demo")

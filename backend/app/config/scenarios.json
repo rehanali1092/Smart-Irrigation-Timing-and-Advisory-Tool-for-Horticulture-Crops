@@ -1,0 +1,22 @@
+{
+  "verify": true,
+  "data_label": "DEMO DATA",
+  "manual_water_mm": 10,
+  "hot_et0_mm": 8,
+  "rain_et0_mm": 2,
+  "forecast_effective_rain_mm": 8,
+  "hot_dry_tmax_c": 38,
+  "rain_tmax_c": 30,
+  "heat_wave_tmax_c": 44,
+  "dry_margin_fraction_of_taw": 0.05,
+  "clogged_irrigation_fraction": 0.05,
+  "irrigate_soon_days": 2,
+  "options": [
+    ["hot_dry", "Hot dry day"],
+    ["rain_forecast", "Rain forecast"],
+    ["rain_missed", "Rain did not come"],
+    ["heat_wave", "Heat wave"],
+    ["clogged", "Clogged emitter"],
+    ["soil_changes", "Soil changes"]
+  ]
+}

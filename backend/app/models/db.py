@@ -45,6 +45,27 @@ class FieldEvent(Base):
     payload: Mapped[dict] = mapped_column(JSON)
 
 
+class SimulationState(Base):
+    __tablename__ = "simulation_state"
+    field_id: Mapped[int] = mapped_column(ForeignKey("fields.id", ondelete="CASCADE"), primary_key=True)
+    version: Mapped[int] = mapped_column()
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    active: Mapped[dict] = mapped_column(JSON)
+
+    __mapper_args__ = {"version_id_col": version}
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    field_id: Mapped[int] = mapped_column(ForeignKey("fields.id", ondelete="CASCADE"))
+    timestamp: Mapped[str]
+    title: Mapped[str]
+    message: Mapped[str]
+    read: Mapped[bool] = mapped_column(default=False)
+
+
 DEFAULT_DB = Path(__file__).resolve().parents[2] / "irrigation.db"
 
 

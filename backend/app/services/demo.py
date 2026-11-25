@@ -5,7 +5,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import load_config
-from app.models.db import Field, FieldEvent, User
+from app.models.db import Field, FieldEvent, Notification, SimulationState, User
 from app.services.auth import hash_password
 from app.services.simulator_service import CONFIG as SIM_CONFIG, Simulator
 
@@ -48,6 +48,8 @@ def seed_demo(database: Session, *, reset: bool = False) -> None:
             if not reset:
                 continue
             database.execute(delete(FieldEvent).where(FieldEvent.field_id == existing.id))
+            database.execute(delete(Notification).where(Notification.field_id == existing.id))
+            database.execute(delete(SimulationState).where(SimulationState.field_id == existing.id))
             field = existing
         else:
             field = Field(name=name, owner_id=owner_id)

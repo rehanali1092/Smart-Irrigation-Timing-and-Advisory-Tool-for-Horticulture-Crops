@@ -1,0 +1,84 @@
+from dataclasses import asdict
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from app.core.advisory import CROPS, SOILS, ForecastDay, advise
+from app.core.water_balance import root_moisture
+from app.models.db import FieldEvent, SimulationState
+from app.services.quality import QualityResult, Reading, check_reading
+from app.services.weather import WeatherService
+
+weather = WeatherService()
+
+
+def events_for(field_id):
+    return select(FieldEvent).where(FieldEvent.field_id == field_id).order_by(
+        FieldEvent.timestamp.desc(), FieldEvent.id.desc()
+    )
+
+
+def soil_parameters(field):
+    soil = SOILS[field.soil_type]
+    return soil["fc"], soil["wp"], CROPS[field.crop]["root_depth_m"]
+
+
+def reading_from(event):
+    values = {key: event.payload[key] for key in Reading.__dataclass_fields__ if key != "timestamp"}
+    return Reading(timestamp=datetime.fromisoformat(event.timestamp), **values)
+
+
+def evaluate_field(database, field, *, current_check=False):
+    state = database.get(SimulationState, field.id)
+    active = state.active if state else {}
+    now = datetime.now(timezone.utc)
+    if active:
+        now = max(now, datetime.fromisoformat(active["timestamp"]))
+    fc, wp, depth = soil_parameters(field)
+    reading_events = database.scalars(events_for(field.id).where(
+        FieldEvent.kind == "reading",
+    ).limit(2)).all()
+    readings = [reading_from(event) for event in reading_events]
+    model = root_moisture(fc, field.depletion_mm, depth)
+    previous = readings[1] if len(readings) > 1 else None
+    if previous and check_reading(previous, now=now, model_moisture=model).alerts:
+        previous = None
+    wetting = previous is not None and database.scalar(
+        select(FieldEvent.id).where(
+            FieldEvent.field_id == field.id, FieldEvent.kind.in_(("irrigation", "rain")),
+            FieldEvent.timestamp > previous.timestamp.isoformat(),
+            FieldEvent.timestamp <= readings[0].timestamp.isoformat(),
+        ).limit(1)
+    ) is not None
+    reading = readings[0] if readings else None
+    if active.get("fault") == "stuck":
+        quality = QualityResult(None, model, ("Sensor reading is stuck; using water balance",))
+    else:
+        quality = check_reading(
+            None if active.get("fault") == "dropout" else reading,
+            now=now, model_moisture=model, previous_good=previous, wetting_event=wetting,
+        )
+        if active.get("fault") == "spike" and not quality.alerts:
+            quality = QualityResult(None, model, ("Moisture spike; using water balance",))
+    outlook = weather.get(latitude=field.lat, longitude=field.lon)
+    forecast = tuple(ForecastDay(**day) for day in active["forecast"]) if active.get("forecast") else outlook.forecast
+    delays = field.rain_delays_used
+    if active.get("delay_active") and not current_check:
+        # A refresh displays the same issued decision, while a new simulation event rechecks it.
+        delays = max(0, delays - 1)
+    result = advise(
+        crop=field.crop, age=field.orchard_age, soil=field.soil_type,
+        method=field.irrigation_method, depletion_mm=field.depletion_mm,
+        area_acres=field.area_acres, discharge_lps=field.pump_discharge_lps,
+        forecast=forecast, measured_moisture=None, data_source="demo",
+        weather_stale=outlook.stale, quality=quality, rain_delays_used=delays,
+        rain_did_not_arrive=active.get("rain_missed", False),
+    )
+    return {
+        **asdict(result),
+        "alerts": [*result.alerts, *active.get("notice_alerts", [])],
+        "reason_ur": None,
+        "field_capacity": fc,
+        "wilting_point": wp,
+        "last_reading_at": reading.timestamp if reading else None,
+    }

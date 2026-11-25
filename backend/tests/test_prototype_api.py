@@ -77,5 +77,58 @@ def test_seeded_prototype_workflow(tmp_path, monkeypatch):
             assert (await client.post("/admin/reset-demo", headers=officer)).status_code == 403
             assert (await client.post("/admin/reset-demo", headers=admin)).status_code == 200
             assert (await client.get(f"/fields/{field_id}", headers=farmer)).status_code == 200
+            assert (await client.get("/dashboard", headers=farmer)).status_code == 403
+            dashboard = (await client.get("/dashboard", headers=officer)).json()
+            assert len(dashboard) == 5
+            assert all("status" in item and "last_reading_at" in item for item in dashboard)
+            assert (await client.post("/simulation/event", headers=farmer, json={
+                "event": "hot_dry", "field_id": own[0]["id"],
+            })).status_code == 403
+
+            async def simulate(event, orchard=own[0]["id"], **extra):
+                response = await client.post("/simulation/event", headers=officer, json={
+                    "field_id": orchard, "event": event, **extra,
+                })
+                assert response.status_code == 200, response.text
+                return response.json()
+
+            first = await simulate("rain_forecast")
+            assert first["advice"]["decision"] == "Wait: rain expected"
+            assert first["advice"]["rain_delays_used"] == 1
+            refreshed = (await client.get(f"{own_url}/advisory", headers=farmer)).json()
+            assert refreshed["decision"] == "Wait: rain expected"
+            second = await simulate("rain_forecast")
+            assert second["advice"]["decision"] == "Irrigate now"
+            assert second["advice"]["rain_delays_used"] == 1
+            missed = await simulate("rain_missed")
+            assert missed["advice"]["decision"] == "Irrigate now"
+            assert "forecast rain did not arrive" in missed["reaction"]
+            await simulate("reset")
+            heat = await simulate("heat_wave")
+            assert "Heat stress forecast" in heat["advice"]["alerts"]
+            assert heat["advice"]["decision"] == "Irrigate now"
+            hot = await simulate("hot_dry")
+            assert hot["advice"]["decision"] == "Irrigate now"
+            fault = await simulate("sensor_fault", fault="dropout")
+            assert any("Missing sensor data" in alert for alert in fault["advice"]["alerts"])
+            soil = await simulate("soil_changes")
+            assert soil["field"]["soil_type"] != own[0]["soil_type"]
+            await simulate("rain", amount_mm=5)
+            await simulate("irrigation", amount_mm=5)
+            await simulate("soil_preset", preset="clay")
+            await simulate("orchard_age", age="young")
+            await simulate("advance_day")
+            clogged = await simulate("clogged", orchard=own[1]["id"])
+            assert "little effect" in clogged["reaction"]
+            restored = await simulate("reset")
+            assert restored["field"]["soil_type"] == own[0]["soil_type"]
+            restored_history = (await client.get(f"{own_url}/history", headers=farmer)).json()
+            assert not any(entry.get("simulation") for entry in restored_history)
+            notes = (await client.get("/notifications", headers=farmer)).json()
+            assert notes and all(not note["read"] for note in notes)
+            alert_id = notes[0]["id"]
+            assert (await client.post(f"/notifications/{alert_id}/read", headers=officer)).status_code == 404
+            assert (await client.post(f"/notifications/{alert_id}/read", headers=farmer)).json()["read"]
+            assert (await client.get("/notifications", headers=farmer)).json()[0]["read"]
 
     asyncio.run(exercise())
